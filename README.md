@@ -4,6 +4,27 @@ A graphical tool developed to allow the design of the Metafont-based dynamic fon
 
 This project is sponsored by [@tarteelAI](https://github.com/TarteelAI) [![TarteelAI](https://assets-global.website-files.com/6167e862f6dfba5084eb5554/61680717c50ec79defcdb062_logo-group.svg "TarteelAI")](https://www.tarteel.ai/)
 
+## Line spacing for precomputed layouts
+
+In the layout editor's **Justify** toolbar, set **Line spacing** before enabling
+Force and running **Generate Layout Info**. The value is the distance between
+baselines in integer font units (1000 units = 1 em). It defaults to 1800 and is
+saved between editor sessions. Changing it refreshes the preview and applies to
+subsequent PDF/layout generation. Existing first-page header positioning and
+page margins are unchanged.
+
+The library exposes the same setting per `OtLayout` instance:
+
+```cpp
+layout.setInterLineSpacing(1700);
+const int spacing = layout.interLineSpacing();
+```
+
+Set it before justification and collision optimization. HarfBuzz, feature-based
+and declarative justification use the instance's spacing. The Force optimizer
+receives the resulting baseline positions, so it evaluates glyph clearance at
+that spacing. Valid values are 1 through `OtLayout::FrameHeight`.
+
 ## Key Workflow Steps in the Development Of a New DigitalKhatt Font
 
 The primary tool used for the design of a DigitalKhatt font is VisualMetaFont. It was developed initially as a tool to help in the design of the new Madinah Mushaf font and the digital Mushaf. Hence many features are specific to that font and the Quran typesetting and are hard coded in the tool. With the development of the old Madinah font, some of these hard coded and specific features were eliminated however many still exist and the process of making it more general and more font designer friendly is ongoing.
