@@ -684,6 +684,34 @@ The default multiplier is 1, with the existing FontSizeXScale page fitting.
 horizontal scaling; `--page-fitting FontSizeXScale` allows the usual page
 adjustments. Other supported styles are None, SameSizeByPage, FontSize and SCLX.
 Explicit size/fitting options are recorded in PDF labels and console output.
+Add `--show-natural` to prepend the unjustified DigitalKhatt line, and
+`--show-xscale` to prepend a horizontally compressed natural line for tight
+lines only. Both flags are independent and off by default; when both are
+enabled the order is natural, XScale-only (tight lines), justified result,
+then the requested scan/QPC references. Loose lines never get an XScale-only
+row. Baselines use the base `--font-size-scale` without page fitting, shrink
+features, space adjustment or Force optimization. The XScale-only ratio is
+target width divided by the natural advance width; vertical size and glyph
+parameters are unchanged. These rows are also supported in paired policy
+comparisons. All rows, including short lines and references, share a common
+right ink edge so differences in their left ends reveal their widths.
+Dashed left and right guides always show each line's target width, including
+when both baseline flags are off and in paired policy comparisons.
+Rows retain the original interline spacing, without individual row labels;
+the page header lists their
+order and the item description includes the XScale-only compression ratio for
+tight lines. Items share a page when they fit, with extra paper width when
+necessary to preserve overfull natural ink at the same unit scale.
+The right alignment also applies when neither baseline flag is supplied.
+
+By default, the comparison draws QPC V1 references with the corresponding
+`QCF_Pnnn.ttf` page font and one U+0020 space between encoded words. The tool
+uses a fixed font size for the page. Each reference line retains its natural
+width and shares the common right ink edge with the other rows. The PDF and
+`--scale-report` use the same reference scale. Use `--qpc-layout ink-fit` to
+resize each QPC line uniformly to its DigitalKhatt target while keeping the
+same right edge.
+
 The PDF labels the upper and lower policies explicitly. The runtime regression
 in `tests/declpolicy/WeightedShrinkIntegrationTest.cpp` covers decreasing native
 ranges, weighted allocation, small budgets, replay, contextual feature probes,
