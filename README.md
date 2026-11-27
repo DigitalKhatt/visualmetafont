@@ -15,6 +15,8 @@ VisualMetaFont and the parent developer workspace use `../libdigitalkhatt` by
 default. To use a different checkout, configure with
 `-DDIGITALKHATT_ENGINE_SOURCE_DIR=/path/to/libdigitalkhatt`.
 The engine owns MPLib, the HarfBuzz submodule, and the shared MetaPost macros.
+The native command-line tools live in the sibling
+[`libdigitalkhatt/tools/`](../libdigitalkhatt/tools/) directory.
 
 From the VisualMetaFont checkout, build the editor with CMake 3.24 or newer,
 a C++23-capable compiler, Flex, Bison 3.0.4 or newer, and Qt 5. The editor
@@ -71,7 +73,7 @@ Direct MetaPost outlines can differ from the interpolated masters in v3 and
 from v4 files made with the older standalone converter. Regenerate through the
 GUI to use the direct outlines.
 
-[DKLY v4 format documentation](tools/bake_layout_variants.md)
+[DKLY v4 format documentation](../libdigitalkhatt/tools/bake_layout_variants.md)
 
 ## Line spacing for precomputed layouts
 
