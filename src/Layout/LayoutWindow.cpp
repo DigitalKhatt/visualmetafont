@@ -10,6 +10,7 @@
 #include <glaze/glaze.hpp>
 
 #include <QFile>
+#include <QStyleFactory>
 #include <QTreeView>
 #include <QtSql>
 #include <QtWidgets>
@@ -2626,6 +2627,13 @@ void LayoutWindow::createDockWindows() {
   m_otlayout->applyJustification = applyJustification;
 
   lokkupTreeWidget = new QTreeWidget(this);
+#ifdef Q_OS_MAC
+  // Qt 5's native macOS style can omit the checkbox indicators in tree rows.
+  if (auto* style = QStyleFactory::create("Fusion")) {
+    style->setParent(lokkupTreeWidget);
+    lokkupTreeWidget->setStyle(style);
+  }
+#endif
 
   connect(lokkupTreeWidget, &QTreeWidget::itemChanged,
           [&, this](QTreeWidgetItem* item, int column) {
