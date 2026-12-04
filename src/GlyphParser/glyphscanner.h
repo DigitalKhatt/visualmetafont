@@ -69,6 +69,8 @@ namespace glyphparser {
     bool scanPairVar = false;
 
   private:
+    void advanceLocation(Parser::location_type& location, const char* text, int length);
+    bool previousWasCR = false;
     Driver& driver;
 
 	};

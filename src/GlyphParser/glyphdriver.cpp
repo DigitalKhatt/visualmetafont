@@ -48,6 +48,8 @@ namespace glyphparser {
 	void Driver::error(const class location& l,
 		const std::string& m)
 	{
+		if (streamname.empty())
+			streamname = glyph.name().isEmpty() ? "glyph source" : glyph.name().toStdString();
 		std::cerr << l << ": " << m << std::endl;
 	}
 

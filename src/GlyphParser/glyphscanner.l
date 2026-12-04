@@ -12,16 +12,23 @@
 #include "glyphscanner.h"
 #include "glyphdriver.h"
 using token = glyphparser::Parser::token;
+// yymore() retains the previous match in yytext when collecting a section.
+#define YY_USER_ACTION advanceLocation(*yylloc, yytext + YY_MORE_ADJ, yyleng - YY_MORE_ADJ);
 #define YY_NO_UNISTD_H
 %}
 
 %x INSIDE_CHAR_CONTENTS
 %x INSIDE_VERBATIM
 %x INSIDE_DIR
+EOL (\r\n|[\r\n])
 
 %%
 
-[ \r\n\t]*													; // ignore all whitespace
+%{
+    yylloc->step();
+%}
+
+[ \r\n\t]+													{yylloc->step();}
 [-+]?([0-9]*\.[0-9]+|[0-9]+)								{yylval->build<double>(atof(yytext)); return token::T_NUMBER;}
 [(),{};=+-/*%]													{return yytext[0];}
 ":="														{return token::T_AFFECT;}
@@ -44,7 +51,7 @@ using token = glyphparser::Parser::token;
 ".."														{return token::T_PP;}
 "--"|"..."|"---"								{yylval->build<QString>(yytext); return token::T_TT;}
 "atleast"													{return token::T_ATLEAST;}
-"%%beginbody"[\r\n]											{BEGIN(INSIDE_CHAR_CONTENTS);return token::T_BEGINBODY_SECTION;}
+"%%beginbody"{EOL}											{BEGIN(INSIDE_CHAR_CONTENTS);return token::T_BEGINBODY_SECTION;}
 "%"[ \t]*"numeric"											{return token::T_PARAM_NUMERIC;}
 "%"[ \t]*"ltens"											{return token::T_PARAM_LTENS;}
 "%"[ \t]*"rtens"											{return token::T_PARAM_RTENS;}
@@ -57,7 +64,7 @@ using token = glyphparser::Parser::token;
 <INITIAL,INSIDE_CHAR_CONTENTS>"endchar"|"enddefchar"		{BEGIN(INITIAL);return token::T_ENDCHAR;}
 <INSIDE_CHAR_CONTENTS>(.|\n)/"endchar"|"enddefchar"			{yylval->build<QString>(yytext); return token::T_BODYCONTENT;}
 <INSIDE_CHAR_CONTENTS>.|\n									{yymore();} //<INSIDECHAR>[^e]+				{yymore();}
-"%%beginverbatim"[\r\n]										{BEGIN(INSIDE_VERBATIM);return token::T_BEGINVERBATIM_SECTION;}
+"%%beginverbatim"{EOL}										{BEGIN(INSIDE_VERBATIM);return token::T_BEGINVERBATIM_SECTION;}
 <INSIDE_VERBATIM>(.|\n)/"%%endverbatim"						{yylval->build<QString>(yytext); return token::T_VERBATIM;}
 <INSIDE_VERBATIM>.|\n										{yymore();}
 <INSIDE_VERBATIM>"%%endverbatim"							{BEGIN(INITIAL);return token::T_ENDVERBATIM_SECTION;}
@@ -70,6 +77,18 @@ using token = glyphparser::Parser::token;
 %% /*** Additional Code ***/
 
 namespace glyphparser {
+
+void Scanner::advanceLocation(Parser::location_type& location, const char* text, int length)
+{
+    for (int i = 0; i < length; ++i) {
+        const auto ch = static_cast<unsigned char>(text[i]);
+        if (ch == '\r' || (ch == '\n' && !previousWasCR))
+            location.lines();
+        else if (ch != '\n' && (ch & 0xc0) != 0x80)
+            location.columns();
+        previousWasCR = ch == '\r';
+    }
+}
 
 Scanner::Scanner(Driver& driver,std::istream* in,
 		 std::ostream* out)

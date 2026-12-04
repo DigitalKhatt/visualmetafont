@@ -6,17 +6,44 @@
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QPointer>
+#include <QScopeGuard>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 static void require(bool ok, const QString& message) { if (!ok) throw std::runtime_error(message.toStdString()); }
 static QByteArray read(const QString& path) { QFile f(path); require(f.open(QIODevice::ReadOnly), path); return f.readAll(); }
 static void write(const QString& path, const QByteArray& bytes) { QFile f(path); require(f.open(QIODevice::WriteOnly), path); require(f.write(bytes) == bytes.size(), "write fixture"); }
 static void load(Font& font, const QString& path) { require(font.loadFile(path), font.projectError); QApplication::restoreOverrideCursor(); }
+
+static QString glyphParseMessages(const QString& source) {
+  std::ostringstream messages;
+  auto* original = std::cerr.rdbuf(messages.rdbuf());
+  auto restore = qScopeGuard([&] { std::cerr.rdbuf(original); });
+  Font font;
+  Glyph glyph(source, &font);
+  return QString::fromStdString(messages.str());
+}
+
+static void checkGlyphParserDiagnostics() {
+  for (const QString& newline : {QString("\n"), QString("\r\n")}) {
+    const auto empty = QStringList{"beginchar(cgj.span.padding,-1,0,3,-1);",
+        "%%beginverbatim", "%%endverbatim", "%%beginbody", "endchar;"}.join(newline);
+    require(glyphParseMessages(empty).isEmpty(), "Accept empty verbatim and body sections");
+
+    const auto malformed = QStringList{"defchar(broken.test,-1,0,0,0);", "%%beginverbatim",
+        "% سطر", "numeric x;", "%%endverbatim", "%%beginpaths", "    ;",
+        "%%endpaths", "enddefchar;"}.join(newline);
+    require(glyphParseMessages(malformed).contains("broken.test:7.5: syntax error"),
+        "Report the glyph and the offending token after a multiline section");
+  }
+}
+
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   try {
     require(argc == 2, "Expected a Madina source directory");
+    checkGlyphParserDiagnostics();
     const QString source = argv[1];
     const auto original = read(source + "/glyphs.mp");
     ProjectMetadata sourceMetadata;

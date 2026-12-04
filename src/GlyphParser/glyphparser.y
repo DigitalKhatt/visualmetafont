@@ -323,13 +323,17 @@ tensionamount : primarymfexpr {$$ = {}; $$.tensionExpr = std::unique_ptr<MFExpr>
 | T_ATLEAST primarymfexpr {$$ = {}; $$.tensionExpr = std::unique_ptr<MFExpr>($primarymfexpr);$$.isAtleast = true;$$.jointtype = Glyph::path_join_tension;}
 ;
 
-verbatimsection : | T_BEGINVERBATIM_SECTION T_VERBATIM T_ENDVERBATIM_SECTION
+verbatimsection : /* no section */
+| T_BEGINVERBATIM_SECTION T_ENDVERBATIM_SECTION
+| T_BEGINVERBATIM_SECTION T_VERBATIM T_ENDVERBATIM_SECTION
 {
 	parsingglyph->setVerbatim($T_VERBATIM);
 }
 ;
 
-bodysection : | T_BEGINBODY_SECTION T_BODYCONTENT
+bodysection : /* no section */
+| T_BEGINBODY_SECTION
+| T_BEGINBODY_SECTION T_BODYCONTENT
 {
 	parsingglyph->setBody($T_BODYCONTENT,false);
 }
