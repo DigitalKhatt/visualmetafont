@@ -202,6 +202,7 @@ set(GlyphCommands
 )
 
 set(GlyphWindow
+  NativeTreeCheckboxes.cpp
   glyphwindow/componentitem.cpp
   glyphwindow/contouritem.cpp
   glyphwindow/glyphparametercontroller.cpp
@@ -515,6 +516,10 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../.
   target_link_libraries(visualmetafont_test_picture_editor PRIVATE ${VMF_SL} QtPropertyBrowser Qt5::Test)
   add_test(NAME visualmetafont.picture_editor COMMAND visualmetafont_test_picture_editor)
   set_tests_properties(visualmetafont.picture_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_test(NAME visualmetafont.mac_tree_checkboxes COMMAND visualmetafont_test_picture_editor
+      -platform cocoa -style macintosh --native-checkboxes)
+  endif()
   add_executable(visualmetafont_test_endofaya_pictures
     tests/EndofayaPicturesTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
   target_include_directories(visualmetafont_test_endofaya_pictures PRIVATE demos)

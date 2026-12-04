@@ -8,6 +8,7 @@
 
 #include <QtWidgets>
 
+#include "NativeTreeCheckboxes.h"
 #include "commands.h"
 #include "font.hpp"
 #include "glyphparametercontroller.hpp"
@@ -133,6 +134,7 @@ void GlyphWindow::createLayersView() {
   connect(finalPositionsControl,&QCheckBox::toggled,scene,&GlyphScene::setFinalPositions);
   layout->addWidget(finalPositionsControl);
   layersView=new LayersView(page);
+  useNativeTreeCheckboxes(layersView);
   layersView->setObjectName("layersView");
   layersView->setColumnCount(3);
   layersView->setHeaderLabels({tr("Show"),tr("Layer"),tr("Lock")});
@@ -256,6 +258,7 @@ void GlyphWindow::createAnchorsView() {
   anchorFilter->setClearButtonEnabled(true);
   layout->addWidget(anchorFilter);
   anchorsView = new QTreeWidget;
+  useNativeTreeCheckboxes(anchorsView);
   anchorsView->setObjectName("anchorsView");
   anchorsView->setColumnCount(2);
   anchorsView->setHeaderLabels({tr("Show"), tr("Anchor")});

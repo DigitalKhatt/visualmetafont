@@ -83,6 +83,26 @@ static QPoint togglePoint(QTreeWidget* layers,const QString& name,int column,boo
 static void clickToggle(QTreeWidget* layers,const QString& name,int column,bool indicator=false) {
   QTest::mouseClick(layers->viewport(),Qt::LeftButton,Qt::NoModifier,togglePoint(layers,name,column,indicator));
 }
+static void checkRenderedCheckboxes(QTreeWidget* layers, QTreeWidgetItem* row) {
+  layers->scrollToItem(row);
+  const QSignalBlocker blocker(layers);
+  for (const int column : {0, 2}) {
+    const auto index = layers->model()->index(layers->indexOfTopLevelItem(row), column);
+    const auto cell = layers->visualRect(index);
+    require(layers->viewport()->rect().contains(cell.center()), "The checkbox cell is in view");
+    const auto capture = [&] { return layers->viewport()->grab(cell).toImage(); };
+    const auto state = row->checkState(column);
+    row->setData(column, Qt::CheckStateRole, QVariant());
+    const auto blank = capture();
+    row->setCheckState(column, Qt::Unchecked);
+    const auto unchecked = capture();
+    row->setCheckState(column, Qt::Checked);
+    const auto checked = capture();
+    row->setCheckState(column, state);
+    require(!blank.isNull() && unchecked != blank && checked != blank && checked != unchecked,
+        "Show and Lock must visibly paint both the empty box and its checked state");
+  }
+}
 
 static void chooseDestinationFromMenu(QTreeWidget* layers,const QString& name) {
   bool found=false;
@@ -166,6 +186,7 @@ static void selectionAndSavedState(const QString& project,const QString& scanPat
 }
 int main(int argc,char** argv) {
   QApplication app(argc,argv);
+  const bool nativeCheckboxTest = app.arguments().contains("--native-checkboxes");
   try {
     QTemporaryDir temporary; QDir dir(temporary.path());
     write(dir.filePath("test.mp"),"lineheight:=88;penwidth:=88;nuqta:=123.2;showAnchors:=0;\n");
@@ -208,12 +229,25 @@ currentpicture:=name; content; name:=currentpicture; endgroup enddef;)");
         "Capturing metadata does not change legacy final output");
 
     std::unique_ptr<GlyphWindow> window(new GlyphWindow(glyph));
-    window->resize(1450,950); window->show(); window->activateWindow(); app.processEvents();
+    if (nativeCheckboxTest) window->setAttribute(Qt::WA_DontShowOnScreen);
+    window->resize(1450,950); window->show();
+    if (!nativeCheckboxTest) window->activateWindow();
+    app.processEvents();
     auto* layers=window->findChild<QTreeWidget*>("layersView");
     auto* view=window->findChild<GlyphView*>(); auto* scene=view->getScene();
     auto* editor=window->findChild<MetaPostEditor*>();
     auto* pathDock=window->findChild<QDockWidget*>("Path");
     auto* layersDock=window->findChild<QDockWidget*>("layersDock");
+    if (nativeCheckboxTest) {
+      require(layers && layersDock, "Find Layers in the native window");
+      auto* style = layers->style();
+      if (auto* proxy = qobject_cast<QProxyStyle*>(style)) style = proxy->baseStyle();
+      require(style->inherits("QMacStyle"), "Layers keep the native macOS tree style");
+      layersDock->raise();
+      app.processEvents();
+      checkRenderedCheckboxes(layers, layer(layers, "other"));
+      return 0;
+    }
     require(pathDock && layersDock && pathDock->widget()->height()>=160 && pathDock->height()>layersDock->height(),
         "Path preview gets a usable size and more space than the compact Layers dock");
     require(!window->findChild<QSlider*>("referenceOpacity") && layersDock->findChildren<QLabel*>().isEmpty(),
@@ -456,6 +490,9 @@ currentpicture:=name; content; name:=currentpicture; endgroup enddef;)");
     glyph->setPropertyWithUndo("image",QVariant::fromValue(imageInfo));
     require(scene->hasImage() && layers->topLevelItemCount()==rowCount+1 && layer(layers,GlyphScene::imageLayerName())->text(1)=="Image",
         "Importing an image adds its independent layer row");
+    layersDock->raise();
+    app.processEvents();
+    checkRenderedCheckboxes(layers, layer(layers, GlyphScene::imageLayerName()));
     ImageItem* image=nullptr;
     for (auto* item:scene->items()) if (auto* candidate=dynamic_cast<ImageItem*>(item)) image=candidate;
     require(image && !image->pixmap().isNull(),"Imported image is loaded");
