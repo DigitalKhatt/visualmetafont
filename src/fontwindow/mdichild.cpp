@@ -121,12 +121,12 @@ bool MdiChild::save() {
   if (isUntitled) {
     return saveAs();
   } else {
-    return saveFile(curFile);
+    return font && saveFile(font->filePath());
   }
 }
 
 bool MdiChild::saveAs() {
-  QString fileName = QFileDialog::getSaveFileName(this, tr("Save As"),
+  QString fileName = QFileDialog::getSaveFileName(this, tr("Save Project As — choose a separate folder"),
                                                   curFile);
   if (fileName.isEmpty())
     return false;
@@ -135,12 +135,13 @@ bool MdiChild::saveAs() {
 }
 
 bool MdiChild::saveFile(const QString& fileName) {
+  if (!font) return false;
   QApplication::setOverrideCursor(Qt::WaitCursor);
-  bool ret = font->saveFile();
+  bool ret = font->saveAs(fileName);
   QApplication::restoreOverrideCursor();
 
   if (!ret) QMessageBox::warning(this, tr("Cannot save glyph sources"), font->projectError);
-  // setCurrentFile(fileName);
+  if (ret) setCurrentFile(font->filePath());
   return ret;
 }
 

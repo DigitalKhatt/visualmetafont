@@ -94,6 +94,10 @@ GlyphWindow::GlyphWindow(Glyph* glyph) {
   createStatusBar();
   createDockWindows();
   connect(glyph->font,&Font::sourcesSaved,this,&GlyphWindow::updateModifiedState);
+  connect(glyph->font, &Font::projectRelocated, this, &GlyphWindow::updateWindowTitle);
+  connect(glyph->font, &Font::glyphAboutToBeRemoved, this, [this](Glyph* removed) {
+    if (removed == this->glyph) { hide(); deleteLater(); }
+  });
   updateModifiedState();
   connect(scene,&GlyphScene::picturesChanged,this,&GlyphWindow::refreshLayersView);
   refreshLayersView();
@@ -119,7 +123,14 @@ GlyphWindow::GlyphWindow(Glyph* glyph) {
 
   glyphView->setFocus();
 
+  selectionCount_ = new QLabel(this);
+  selectionCount_->setToolTip(tr("Use arrow keys to move by one font unit, or Shift and an arrow to move by ten."));
+  statusBar()->addPermanentWidget(selectionCount_);
   statusBar()->addPermanentWidget(scene->pointerPosition);
+}
+GlyphWindow::~GlyphWindow() {
+  // A floating dock can change focus while QMainWindow destroys its actions.
+  disconnect(qApp, &QApplication::focusChanged, this, &GlyphWindow::updateUndoActions);
 }
 void GlyphWindow::createLayersView() {
   auto* dock=new QDockWidget(tr("Layers"),this);
@@ -390,9 +401,21 @@ void GlyphWindow::executeCommands(void) {
     return;
   }
   const auto source = mpostEdit->toPlainText();
-  if (source != glyph->source()) {
+  const auto previous = glyph->source();
+  if (source != previous) {
+    const auto diagnostic = glyph->applyDraft(source);
+    if (!diagnostic.message.isEmpty()) {
+      logOutput->setPlainText(diagnostic.message);
+      metapostCode->show(); tabWidget->setCurrentIndex(0);
+      const auto lines = diagnostic.message.split('\n', Qt::SkipEmptyParts);
+      auto summary = lines.value(0);
+      for (const auto& line : lines)
+        if (line.startsWith('!')) { summary = line.mid(1).trimmed(); break; }
+      mpostEdit->showExecutionError(summary, diagnostic.line, diagnostic.column);
+      return;
+    }
     mpostEdit->beginExecution();
-    glyph->undoStack()->push(new GlyphSourceChangeCommand(glyph, "Source Changed", glyph->source(), source, true));
+    glyph->undoStack()->push(new GlyphSourceChangeCommand(glyph, "Source Changed", previous, source, true, nullptr, true));
   }
 
   glyph->getEdge();
@@ -435,6 +458,9 @@ void GlyphWindow::updateSourceTopology() {
 }
 void GlyphWindow::drawingSelectionChanged() {
   if (scene->isRebuilding()) return;
+  const auto count = scene->selectedKnotCount();
+  if (selectionCount_) selectionCount_->setText(count == 0 ? QString() :
+      count == 1 ? tr("1 knot selected") : tr("%1 knots selected").arg(count));
   QStringList selectedKeys;
   QVector<QStringList> sourceKeysByItem;
   for (auto* item : scene->selectedItems()) {
@@ -513,9 +539,27 @@ void GlyphWindow::createPathView() {
   dockPath->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
   dockPath->setObjectName(QStringLiteral("Path"));
 
-  auto pathView = new PathView(glyph, this);
+  auto* page = new QWidget(dockPath);
+  auto* layout = new QVBoxLayout(page);
+  layout->setContentsMargins(4, 4, 4, 4);
+  auto* compare = new QCheckBox(tr("Compare variations"), page);
+  compare->setObjectName("compareGlyphVariations");
+  auto* axis = new QComboBox(page);
+  axis->setObjectName("glyphProofAxis");
+  for (const auto& descriptor : glyph->font->project.internalParameters())
+    if (descriptor.visible) axis->addItem(descriptor.label, descriptor.key);
+  compare->setEnabled(axis->count() > 0);
+  axis->hide();
+  auto* pathView = new PathView(glyph, page);
+  layout->addWidget(compare); layout->addWidget(axis); layout->addWidget(pathView, 1);
+  auto updateProof = [=] {
+    axis->setVisible(compare->isChecked());
+    pathView->setComparisonAxis(compare->isChecked() ? axis->currentData().toString() : QString());
+  };
+  connect(compare, &QCheckBox::toggled, page, updateProof);
+  connect(axis, qOverload<int>(&QComboBox::currentIndexChanged), page, updateProof);
 
-  dockPath->setWidget(pathView);
+  dockPath->setWidget(page);
   addDockWidget(Qt::RightDockWidgetArea, dockPath);
   dockPath->setWindowTitle("Path");
 
@@ -632,6 +676,20 @@ void GlyphWindow::createActions() {
   menuBar()->addSeparator();
 
   itemMenu = menuBar()->addMenu(tr("&Item"));
+  const auto align = [this](const QString& text, const char* name, GlyphScene::KnotEdit edit) {
+    auto* action = itemMenu->addAction(text, this, [this, edit] { scene->editSelectedKnots(edit); });
+    action->setObjectName(name);
+    action->setEnabled(false);
+    connect(scene, &QGraphicsScene::selectionChanged, action, [this, action] {
+      action->setEnabled(scene->selectedKnotCount() >= 2);
+    });
+    action->setStatusTip(tr("Align the selected knots midway between their outermost coordinates."));
+  };
+  align(tr("Align knots horizontally"), "alignKnotsHorizontally", GlyphScene::KnotEdit::AlignHorizontally);
+  align(tr("Align knots vertically"), "alignKnotsVertically", GlyphScene::KnotEdit::AlignVertically);
+  connect(scene, &GlyphScene::knotEditMessage, this, [this](const QString& message) {
+    statusBar()->showMessage(message, 4000);
+  });
 
   QAction* enableFill = itemMenu->addAction(tr("&Enable Fill"), this, &GlyphWindow::enableFill);
   enableFill->setCheckable(true);
@@ -817,7 +875,7 @@ bool GlyphWindow::save() {
   return ret;
 }
 void GlyphWindow::updateUndoActions() {
-  if (!undoAction || !redoAction) return;
+  if (!undoStack || !undoAction || !redoAction) return;
   auto* focus = QApplication::focusWidget();
   const bool editing = mpostEdit && focus && (focus == mpostEdit->textEdit() || mpostEdit->isAncestorOf(focus));
   if (editing) {
@@ -848,6 +906,10 @@ bool GlyphWindow::maybeSave() {
   switch (ret) {
     case QMessageBox::Save:
       return save();
+    case QMessageBox::Discard:
+      if (glyph->font->discardGlyphChanges(glyph)) return true;
+      QMessageBox::warning(this, tr("Cannot discard changes"), glyph->font->projectError);
+      return false;
     case QMessageBox::Cancel:
       return false;
     default:

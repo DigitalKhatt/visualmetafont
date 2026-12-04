@@ -188,6 +188,157 @@ static void standalone() {
     code->undo(); require(editor.toPlainText() == before, "Multiple synchronized edits undo atomically");
   }
 }
+static void previewDependencies() {
+  QTemporaryDir temporary;
+  const QDir dir(temporary.path());
+  write(dir.filePath("test.mp"), "lineheight:=88;penwidth:=88;nuqta:=123.2;\n");
+  write(dir.filePath("font-project.json"), R"({
+    "schemaVersion":2, "groups":[], "glyphGroups":{},
+    "internalParameters":[{"key":"weight","label":"Weight","metaPostIndex":37,
+      "min":100,"default":400,"max":900,"metaPostMapping":"absolute"}]
+  })");
+  write(dir.filePath("glyphs.mp"), R"(defchar(proof.base,101,300,-1,-1);
+%%beginbody
+numeric extent;
+extent := if known params37: 100 + params37 else: 20 fi;
+fill unitsquare xscaled (extent + 25lefttatweel) yscaled 40;
+savepicture:=1;
+enddefchar;
+defchar(proof.component,102,300,-1,-1);
+%%beginbody
+draw proof.base.pic;
+savepicture:=1;
+enddefchar;
+defchar(proof.composite,103,300,-1,-1);
+%%beginbody
+draw proof.component.pic;
+enddefchar;
+)");
+  Font font;
+  require(font.loadFile(dir.filePath("test.mp")), "load variation dependencies");
+  QApplication::restoreOverrideCursor();
+  auto* base = font.glyphperName.value("proof.base");
+  auto* composite = font.glyphperName.value("proof.composite");
+  require(base && composite, "find proof glyphs");
+  QString error;
+  auto* sample = font.previewGlyph(base, base->name(), base->source(), {{"lefttatweel", 1}}, &error);
+  require(sample && Glyph::getPath(sample).boundingRect().width() == 125, "apply the requested sample coordinate");
+  sample = font.previewGlyph(composite, composite->name(), composite->source(), {}, &error);
+  require(sample && Glyph::getPath(sample).boundingRect().width() == 100,
+          "initialize nested component pictures in source order at the mapped project defaults");
+}
+
+static void editAndProof() {
+  QTemporaryDir temporary;
+  QDir dir(temporary.path());
+  write(dir.filePath("test.mp"), "lineheight:=88;penwidth:=88;nuqta:=123.2;showAnchors:=0;boolean liveFault;liveFault:=false;\n");
+  write(dir.filePath("glyphs.mp"), R"(defchar(edit.test,123,300,-1,-1);
+%%beginverbatim
+pair editRange;
+editRange := (-1.5,1.5);
+save params;
+params0 := max(xpart editRange,min(ypart editRange,lefttatweel));
+%%endverbatim
+%%beginpaths
+fill liii0((0,0),(30,0),(-20,0))--(100,0)--(0,100)--cycle;
+fill (150,20)--(250,20)--(150,100)--cycle;
+%%endpaths
+%%beginbody
+% tail
+enddefchar;
+)");
+  Font font;
+  require(font.loadFile(dir.filePath("test.mp")), "load editing fixture");
+  QApplication::restoreOverrideCursor();
+  auto* glyph = font.glyphs.first();
+  auto* window = new GlyphWindow(glyph);
+  window->show(); QApplication::processEvents();
+  auto* editor = window->findChild<MetaPostEditor*>();
+  auto* view = window->findChild<GlyphView*>();
+  auto* scene = view->getScene();
+  const auto original = glyph->source();
+  const auto outline = glyph->getPath();
+  auto* stack = glyph->undoStack();
+  const auto axis = font.project.internalParameters().first();
+  require(glyph->parameterRange(axis) == qMakePair(-1.5, 1.5), "slider uses this glyph's evaluated clamp");
+  auto* compare = window->findChild<QCheckBox*>("compareGlyphVariations");
+  auto* proofDock = window->findChild<QDockWidget*>("Path");
+  proofDock->setFloating(true); proofDock->resize(720, 240); proofDock->show();
+  compare->setChecked(true);
+  proofDock->grab();
+  QString error;
+  auto* narrow = font.previewGlyph(glyph, glyph->name(), original, {{axis.key,-1.5}}, &error);
+  require(narrow, "narrow proof");
+  const auto narrowOutline = Glyph::getPath(narrow);
+  auto* wide = font.previewGlyph(glyph, glyph->name(), original, {{axis.key,1.5}}, &error);
+  require(wide && narrowOutline != Glyph::getPath(wide) && glyph->getPath() == outline &&
+          glyph->axis(axis.key) == 0 && !font.hasSourceChanges() && stack->count() == 0,
+          "proofing preserves the drawing, axes, saved state and undo");
+  compare->setChecked(false);
+  const auto select = [&](int path) {
+    auto* item = itemWithKey(scene, SourceLinks::pointKey(path, 0));
+    require(item, "select source knot"); item->setSelected(true); return item;
+  };
+  view->setFocus();
+  auto* a = select(0); auto* b = select(1);
+  const auto point = [&](int path, int slot = 0) { return glyph->controlledPaths[path][0]->expr->constantValue(slot).toPointF(); };
+  const QPointF p = point(0), q = point(1);
+  QTest::keyClick(view, Qt::Key_Right);
+  require(point(0) == p + QPointF(1,0) && point(1) == q + QPointF(1,0) && stack->index() == 1,
+      "one-unit group nudge is one undo command");
+  QTest::keyClick(view, Qt::Key_Up, Qt::ShiftModifier);
+  require(point(0) == p + QPointF(1,10) && point(1) == q + QPointF(1,10) && stack->index() == 2,
+      "shift nudge uses ten font units and positive Y points up");
+  window->findChild<QAction*>("alignKnotsHorizontally")->trigger();
+  require(qAbs(a->scenePos().y() - b->scenePos().y()) < .001 && stack->index() == 3, "align both Y coordinates");
+  window->findChild<QAction*>("alignKnotsVertically")->trigger();
+  require(qAbs(a->scenePos().x() - b->scenePos().x()) < .001 && stack->index() == 4, "align both X coordinates");
+  stack->setIndex(0);
+  require(glyph->source() == original, "group undo restores the exact source");
+  b->setSelected(false);
+  const auto delta = point(0,1);
+  QTest::keyPress(view, Qt::Key_F1); QTest::keyClick(view, Qt::Key_Left); QTest::keyRelease(view, Qt::Key_F1);
+  require(point(0) == p && point(0,1) == delta - QPointF(1,0), "nudge the chosen interpolation argument");
+  stack->undo(); stack->clear();
+  scene->setLayerLocked(scene->pictureName(), true); QTest::keyClick(view, Qt::Key_Left);
+  require(glyph->source() == original && stack->count() == 0, "locked layer ignores keyboard edits");
+  scene->setLayerLocked(scene->pictureName(), false);
+  QString bad = original;
+  const int secondFill = bad.indexOf("fill\n", bad.indexOf("fill\n")+1);
+  require(secondFill > 0, "find second contour");
+  bad.insert(secondFill, ";\n");
+  editor->textEdit()->setPlainText(bad); window->executeCommands();
+  require(glyph->source() == original && glyph->getPath() == outline && editor->toPlainText() == bad &&
+          editor->hasPendingChanges() && stack->count() == 0 &&
+          editor->textEdit()->textCursor().blockNumber() == bad.left(secondFill).count('\n'), "parser failure preserves draft and selects failing line");
+  auto runtime = original; runtime.replace("% tail", "errmessage \"VMF runtime rejection\";");
+  editor->textEdit()->setPlainText(runtime); window->executeCommands();
+  require(editor->toPlainText() == runtime && editor->hasPendingChanges() && glyph->getPath() == outline &&
+          glyph->source() == original && stack->count() == 0 &&
+          editor->textEdit()->textCursor().blockNumber() == runtime.left(runtime.indexOf("errmessage")).count('\n'),
+          "MetaPost failure preserves the last good model and locates the failing macro statement");
+  font.executeMetaPost("liveFault:=true;");
+  auto liveFault = original; liveFault.replace("% tail", "if liveFault: errmessage \"live error\"; fi;");
+  editor->textEdit()->setPlainText(liveFault); window->executeCommands();
+  require(editor->toPlainText() == liveFault && editor->hasPendingChanges() && stack->count() == 0 &&
+          glyph->source() == original && glyph->getPath() == outline, "a failure specific to the live interpreter rolls back");
+  auto valid = original; valid.replace("% tail", "% corrected draft");
+  editor->textEdit()->setPlainText(valid); window->executeCommands();
+  require(!editor->hasPendingChanges() && glyph->source().contains("corrected draft") && stack->count() == 1,
+      "corrected draft executes after a runtime error");
+  QTimer::singleShot(0, [] { qobject_cast<QMessageBox*>(QApplication::activeModalWidget())->button(QMessageBox::Discard)->click(); });
+  require(window->close() && !font.hasSourceChanges() && glyph->source() == original, "glyph window Discard reverts executed edits");
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+  auto* created = font.duplicateGlyph(glyph, "new.unsaved");
+  require(created, "duplicate before closing its glyph window");
+  QPointer<Glyph> temporaryGlyph(created);
+  auto* newWindow = new GlyphWindow(created); newWindow->show(); QApplication::processEvents();
+  QTimer::singleShot(0, [] { qobject_cast<QMessageBox*>(QApplication::activeModalWidget())->button(QMessageBox::Discard)->click(); });
+  require(newWindow->close() && !temporaryGlyph && !font.hasSourceChanges(), "discard unsaved duplicate from its window");
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
 static void integration(const QString& screenshot) {
   QTemporaryDir temporary;
   const QDir dir(temporary.path());
@@ -386,6 +537,8 @@ int main(int argc, char** argv) {
   try {
     standalone();
     sourceIndex();
+    previewDependencies();
+    editAndProof();
     integration(argc>1 ? QString::fromLocal8Bit(argv[1]) : QString());
     if (argc>2) realFontLinks(QString::fromLocal8Bit(argv[2]),QString::fromLocal8Bit(argv[1]));
     std::cout << "MetaPost editor checks passed\n";

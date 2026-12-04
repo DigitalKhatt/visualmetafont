@@ -11,6 +11,7 @@
 
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsSimpleTextItem>
+#include <QSignalBlocker>
 #include <knotcontrolleditem.hpp>
 
 #include "commands.h"
@@ -18,6 +19,14 @@
 #include "pairitem.hpp"
 #include "qmessagebox.h"
 #include "sourcelinks.hpp"
+
+static QMap<int, QMap<int, Glyph::Knot>> snapshotKnots(const Glyph& glyph) {
+  QMap<int, QMap<int, Glyph::Knot>> result;
+  for (auto path = glyph.controlledPaths.cbegin(); path != glyph.controlledPaths.cend(); ++path)
+    for (auto knot = path->cbegin(); knot != path->cend(); ++knot)
+      result[path.key()].insert(knot.key(), **knot);
+  return result;
+}
 
 GlyphScene::GlyphScene(QObject* parent) : QGraphicsScene(parent) {  // QGraphicsScene(-1000, -1700, 3000, 2500, parent) {
 
@@ -598,11 +607,7 @@ void GlyphScene::mousePressEvent(QGraphicsSceneMouseEvent* mouseEvent) {
         m_oldValues[propname] = val;
       }
 
-      for (auto j = m_glyph->controlledPaths.cbegin(); j != m_glyph->controlledPaths.cend(); j++) {
-        for (auto h = j.value().cbegin(); h != j.value().cend(); h++) {
-          old_controlledPaths[j.key()][h.key()] = *m_glyph->controlledPaths[j.key()][h.key()];
-        }
-      }
+      old_controlledPaths = snapshotKnots(*m_glyph);
 
       connect(m_glyph, &Glyph::valueChanged, this, &GlyphScene::recordGlyphChange);
 
@@ -686,11 +691,7 @@ void GlyphScene::mouseReleaseEvent(QGraphicsSceneMouseEvent* mouseEvent) {
     disconnect(m_glyph, &Glyph::valueChanged, this, &GlyphScene::recordGlyphChange);
 
     if (wasMouseMoveEvent) {
-      for (auto j = m_glyph->controlledPaths.cbegin(); j != m_glyph->controlledPaths.cend(); j++) {
-        for (auto h = j.value().cbegin(); h != j.value().cend(); h++) {
-          new_controlledPaths[j.key()][h.key()] = *m_glyph->controlledPaths[j.key()][h.key()];
-        }
-      }
+      new_controlledPaths = snapshotKnots(*m_glyph);
 
       if (!m_newValues.isEmpty() || !new_controlledPaths.isEmpty()) {
         GlyphParamsChangeCommand* command = new GlyphParamsChangeCommand(m_glyph, "Item(s) Moved", m_oldValues, m_newValues,
@@ -935,6 +936,95 @@ void GlyphScene::selectSourcePoint(int path,int point) {
     item->setSelected(true); break;
   }
 }
+QVector<KnotControlledItem*> GlyphScene::selectedKnots() const {
+  QVector<KnotControlledItem*> result;
+  for (auto* item : selectedItems()) {
+    auto* knot = qgraphicsitem_cast<KnotControlledItem*>(item->parentItem());
+    if (knot && knot->incurve == item && knot->m_glyphknot && itemLayerEditable(item) &&
+        item->flags().testFlag(QGraphicsItem::ItemIsMovable)) result.append(knot);
+  }
+  return result;
+}
+
+int GlyphScene::selectedKnotCount() const { return selectedKnots().size(); }
+
+bool GlyphScene::editSelectedKnots(KnotEdit edit, QPointF delta) {
+  const auto knots = selectedKnots();
+  if (knots.isEmpty() || (edit != KnotEdit::Nudge && knots.size() < 2)) return false;
+  const int index = getControlledPosition();
+  const bool horizontal = edit == KnotEdit::AlignHorizontally;
+  auto coordinate = [horizontal](QPointF p) { return horizontal ? p.y() : p.x(); };
+  double low = coordinate(knots.first()->incurve->scenePos()), high = low;
+  for (auto* knot : knots) {
+    const double value = coordinate(knot->incurve->scenePos());
+    low = qMin(low, value); high = qMax(high, value);
+  }
+  // Plan changes before writing. Several knots or handles can share one source parameter.
+  struct Change { int index; QPointF delta; Glyph::Param* parameter; };
+  QMap<MFExpr*, Change> changes;
+  auto plan = [&](KnotControlledItem* knot, MFExpr* expr, QPointF difference) {
+    int position = index;
+    Glyph::Param* parameter;
+    expr = knot->editablePoint(expr, position, parameter);
+    if (!expr) return false;
+    if (changes.contains(expr)) return changes.value(expr).delta == difference;
+    // A pair can have one fixed coordinate. Avoid moving half a group when
+    // the requested direction cannot be expressed at this control position.
+    const auto value = expr->constantValue(position).toPointF() + difference;
+    auto trial = expr->clone();
+    trial->setConstantValue(position, value);
+    if (trial->constantValue(position).toPointF() != value) return false;
+    changes.insert(expr, {position, difference, parameter});
+    return true;
+  };
+  for (auto* knot : knots) {
+    auto* item = knot->incurve;
+    const auto origin = item->scenePos();
+    QPointF movement(delta.x(), -delta.y());
+    if (edit != KnotEdit::Nudge) {
+      const auto offset = (low + high) / 2 - coordinate(origin);
+      movement = horizontal ? QPointF(0, offset) : QPointF(offset, 0);
+    }
+    const auto difference = item->mapFromScene(origin + movement) - item->mapFromScene(origin);
+    auto* model = knot->m_glyphknot;
+    if (!plan(knot, model->expr.get(), difference)) {
+      emit knotEditMessage(tr("These knots cannot move independently at the active control position."));
+      return true;
+    }
+    for (const auto* handle : {&model->leftValue, &model->rightValue})
+      if (handle->type == Glyph::mpgui_explicit) plan(knot, handle->dirExpr.get(), difference);
+  }
+  const auto before = snapshotKnots(*m_glyph);
+  std::map<QString, Glyph::Param> oldParams, newParams;
+  bool changed = false;
+  {
+    const QSignalBlocker guard(m_glyph);
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+      if (it->delta.isNull()) continue;
+      auto* expr = it.key();
+      const auto previous = expr->constantValue(it->index);
+      if (it->parameter) oldParams.emplace(it->parameter->name, *it->parameter);
+      expr->setConstantValue(it->index, previous.toPointF() + it->delta);
+      const auto value = expr->constantValue(it->index);
+      changed |= value != previous;
+      if (it->parameter) {
+        newParams.emplace(it->parameter->name, *it->parameter);
+        m_glyph->setProperty(it->parameter->name.toLatin1(), value);
+      }
+    }
+  }
+  if (!changed) return true;
+  const auto label = edit == KnotEdit::Nudge ? tr("Nudge knots") :
+                     horizontal ? tr("Align knots horizontally") : tr("Align knots vertically");
+  m_glyph->undoStack()->push(new GlyphParamsChangeCommand(m_glyph, label, {}, {}, before,
+      snapshotKnots(*m_glyph), oldParams, newParams));
+  m_glyph->isDirty = true;
+  emit m_glyph->valueChanged("controlledPaths");
+  emit knotEditMessage(edit == KnotEdit::Nudge
+      ? tr("%1 knots   Δx %2   Δy %3").arg(knots.size()).arg(delta.x()).arg(delta.y()) : label);
+  return true;
+}
+
 void GlyphScene::keyPressEvent(QKeyEvent* event) {
   currentPressdKeys.insert(event->key());
   QGraphicsScene::keyPressEvent(event);

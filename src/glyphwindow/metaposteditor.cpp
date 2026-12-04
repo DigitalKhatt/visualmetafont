@@ -264,7 +264,10 @@ MetaPostEditor::MetaPostEditor(QWidget* parent) : QWidget(parent) {
   connect(close, &QToolButton::clicked, this, [this] { searchBar_->hide(); refreshSearch(); edit_->setFocus(); });
   connect(keepDraft_, &QPushButton::clicked, this, &MetaPostEditor::keepDraft);
   connect(useDrawing_, &QPushButton::clicked, this, &MetaPostEditor::useDrawing);
-  connect(edit_, &QPlainTextEdit::textChanged, this, [this] { rebuildSourceIndex(); refreshSearch(); updateState(); });
+  connect(edit_, &QPlainTextEdit::textChanged, this, [this] {
+    executionError_.clear(); errorLine_ = 0;
+    rebuildSourceIndex(); refreshSearch(); updateState();
+  });
   connect(edit_, &QPlainTextEdit::cursorPositionChanged, this, &MetaPostEditor::refreshSearch);
   connect(edit_, &QPlainTextEdit::cursorPositionChanged, this, &MetaPostEditor::selectDeclarationAtCursor);
   connect(edit_, &QPlainTextEdit::selectionChanged, this, &MetaPostEditor::selectDeclarationAtCursor);
@@ -285,9 +288,22 @@ QPlainTextEdit* MetaPostEditor::textEdit() const { return edit_; }
 QString MetaPostEditor::toPlainText() const { return edit_->toPlainText(); }
 bool MetaPostEditor::hasPendingChanges() const { return toPlainText() != (conflict_ ? incoming_ : source_); }
 void MetaPostEditor::beginExecution() {
+  executionError_.clear(); errorLine_ = 0;
   // The submitted draft is now the baseline for normalization by Glyph::source().
   // This is called only after the window has checked for an unresolved conflict.
   source_ = incoming_ = toPlainText();
+}
+void MetaPostEditor::showExecutionError(const QString& message, int line, int column) {
+  errorLine_ = line;
+  executionError_ = line > 0 ? tr("Line %1, column %2 — %3").arg(line).arg(column).arg(message) : message;
+  const auto block = edit_->document()->findBlockByNumber(line - 1);
+  if (block.isValid()) {
+    QTextCursor cursor(block);
+    cursor.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, qBound(0, column - 1, block.length() - 1));
+    edit_->setTextCursor(cursor); edit_->ensureCursorVisible();
+  }
+  edit_->setFocus();
+  refreshSearch(); updateState();
 }
 void MetaPostEditor::initializeSource(const QString& source) {
   QScopedValueRollback<bool> updating(updatingSource_,true);
@@ -337,8 +353,9 @@ void MetaPostEditor::applyText(const QString& source) {
 void MetaPostEditor::updateState() {
   const bool pending = hasPendingChanges();
   state_->setText(conflict_ ? tr("Code and drawing changed the same lines. Your draft is preserved. Choose a version before executing.")
-      : pending ? tr("Unexecuted code changes — Execute to update the drawing. Execute before saving.") : QString());
-  state_->setVisible(pending || conflict_);
+      : !executionError_.isEmpty() ? executionError_ :
+        pending ? tr("Unexecuted code changes — Execute to update the drawing. Execute before saving.") : QString());
+  state_->setVisible(pending || conflict_ || !executionError_.isEmpty());
   keepDraft_->setVisible(conflict_); useDrawing_->setVisible(conflict_);
   emit draftStateChanged();
 }
@@ -387,6 +404,14 @@ void MetaPostEditor::refreshSearch() {
     linked.format.setBackground(QColor(255,193,70,95));
     linked.format.setProperty(QTextFormat::UserProperty,"sourceDeclaration");
     selections.append(linked);
+  }
+  const auto errorBlock = edit_->document()->findBlockByNumber(errorLine_ - 1);
+  if (errorLine_ > 0 && errorBlock.isValid()) {
+    QTextEdit::ExtraSelection error;
+    error.cursor = QTextCursor(errorBlock);
+    error.format.setBackground(QColor(220, 55, 55, 65));
+    error.format.setProperty(QTextFormat::FullWidthSelection, true);
+    selections.append(error);
   }
   edit_->setExtraSelections(selections);
 }

@@ -24,6 +24,7 @@ class GlyphWindow : public QMainWindow {
 
  public:
   GlyphWindow(Glyph* glyph);
+  ~GlyphWindow() override;
 
  public slots:
   void executeCommands();
@@ -49,6 +50,7 @@ class GlyphWindow : public QMainWindow {
   QScrollArea* scrollArea;
 
   MetaPostEditor* mpostEdit = nullptr;
+  QLabel* selectionCount_ = nullptr;
   QAction* undoAction = nullptr;
   QAction* redoAction = nullptr;
   void updateUndoActions();
@@ -85,7 +87,7 @@ class GlyphWindow : public QMainWindow {
   QMenu* itemMenu;
   QMenu* windowMenu;
 
-  QUndoStack* undoStack;
+  QPointer<QUndoStack> undoStack;
   QUndoView* undoView;
   QDockWidget* dockProprties;
   QDockWidget* dockUndo;

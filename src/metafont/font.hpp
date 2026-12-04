@@ -15,6 +15,7 @@
 
 #include <string>
 #include <string_view>
+#include <memory>
 
 #include "MPFont.h"
 #include "projectmetadata.hpp"
@@ -27,6 +28,7 @@ struct MPGlyphInfo {
 };
 
 class GlyphVis;
+class QDir;
 class Glyph;
 typedef struct MP_instance* MP;
 struct mp_edge_object;
@@ -40,6 +42,8 @@ class Font : public QObject {
   ~Font();
   bool loadFile(const QString& fileName);
   bool saveFile();
+  bool saveAs(const QString& fileName);
+  bool discardGlyphChanges(Glyph* glyph);
   bool hasSourceChanges();
   bool glyphHasSourceChanges(Glyph* glyph) const;
   bool saveUnicodes();
@@ -50,6 +54,7 @@ class Font : public QObject {
   QString glyphSourceFile(const Glyph* glyph) const;
   bool createGlyphFile(const QString& relativePath);
   Glyph* createGlyph(const QString& name, int unicode, const QString& sourceFile);
+  Glyph* duplicateGlyph(Glyph* original, const QString& name);
   bool removeGlyph(Glyph* glyph);
   bool moveGlyphs(const QVector<Glyph*>& selected, const QString& sourceFile);
   QVector<Glyph*> glyphs;
@@ -74,6 +79,9 @@ class Font : public QObject {
   std::string executeMetaPost(std::string command);
   std::vector<mp_edge_object*> getEdges() const;
   mp_edge_object* getEdge(int charCode);
+  mp_edge_object* previewGlyph(Glyph* glyph, const QString& name, const QString& source,
+                               const QMap<QString, double>& coordinates, QString* error,
+                               const QVector<QString>* draftPictures = nullptr);
   MPGlyphInfo getMPGlyphInfo(int charCode);
   bool hasGlyph(std::string_view glyphName) const;
   mp_graphic_object* copyEdgeBody(mp_graphic_object* source);
@@ -89,6 +97,8 @@ class Font : public QObject {
  signals:
   void anchorsVisibilityChanged(bool visible);
   void sourcesSaved();
+  void projectRelocated();
+  void glyphAboutToBeRemoved(Glyph* glyph);
 
  private:
   void synchronizeAnchorVisibility();
@@ -97,6 +107,9 @@ class Font : public QObject {
   struct GlyphOrigin { int file = -1, block = -1; QString canonical, target; };
   QVector<SourceFile> sourceFiles_;
   QHash<const Glyph*, GlyphOrigin> glyphOrigins_;
+  bool writeSources(const QDir& directory, QVector<GlyphSourceDocument>& parsed,
+                    const QHash<const Glyph*, QString>& sources = {});
+  void acceptSavedSources(const QVector<GlyphSourceDocument>& parsed);
   void orderGlyphsBySource();
   void synchronizeGlyphSources();
   QString m_path;
@@ -104,5 +117,8 @@ class Font : public QObject {
   QString m_currentDir;
 
   MPFont m_mpFont;
+  QString initialProgram_;
+  std::unique_ptr<MPFont> previewFont_;
+  QHash<QString, QString> previewSources_;
 };
 #endif  // FONT_H

@@ -23,6 +23,7 @@
 #include "qpicture.h"
 
 class Font;
+struct ProjectParameter;
 struct mp_edge_object;
 typedef struct mp_gr_knot_data* mp_gr_knot;
 typedef struct MP_instance* MP;
@@ -202,6 +203,8 @@ class Glyph : public QObject {
   Q_PROPERTY(QHashGlyphComponentInfo components READ components WRITE setComponents NOTIFY valueChanged)
 
   void setSource(QString source, bool structureChanged = true);
+  struct Diagnostic { QString message; int line = 0, column = 1; };
+  Diagnostic applyDraft(const QString& draft);
   QString source();
   void setBeginMacroName(QString macro);
   QString beginMacroName();
@@ -263,6 +266,7 @@ class Glyph : public QObject {
   bool setProperty(const char* name, const QVariant& value, bool updateParam = false);
 
   double axis(QString name);
+  QPair<double, double> parameterRange(const ProjectParameter& axis);
   QVector<QString> pictureNames;
   QPainterPath getPath();
   QPicture getPicture();
@@ -282,6 +286,11 @@ class Glyph : public QObject {
   void componentChanged(QString name, bool structureChanged = false);
 
  private:
+  Glyph(Font* parent, bool publishName);
+  bool publishName_;
+  void clearControlledPaths();
+  void readParameterRanges();
+  QMap<int, QPointF> parameterRanges_;
   QPainterPath getPathFromEdge(mp_edge_object* h);
   // QPainterPath mp_dump_solved_path(mp_gr_knot h);
 

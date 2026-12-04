@@ -22,6 +22,8 @@ namespace glyphparser {
 	bool Driver::parse_stream(std::istream& in, const std::string& sname)
 	{
 		streamname = sname;
+		diagnostic.clear();
+		glyphCount = 0;
 
 		Scanner scanner(*this ,&in);
 		scanner.set_debug(trace_scanning);
@@ -29,7 +31,7 @@ namespace glyphparser {
 
 		Parser parser(*this, &glyph);
 		parser.set_debug_level(trace_parsing);
-		return (parser.parse() == 0);
+		return parser.parse() == 0 && diagnostic.empty();
 	}
 
 	bool Driver::parse_file(const std::string &filename)
@@ -50,11 +52,17 @@ namespace glyphparser {
 	{
 		if (streamname.empty())
 			streamname = glyph.name().isEmpty() ? "glyph source" : glyph.name().toStdString();
+		if (diagnostic.empty()) {
+			diagnostic = m;
+			errorLine = l.begin.line;
+			errorColumn = l.begin.column;
+		}
 		std::cerr << l << ": " << m << std::endl;
 	}
 
 	void Driver::error(const std::string& m)
 	{
+		if (diagnostic.empty()) diagnostic = m;
 		std::cerr << m << std::endl;
 	}
 

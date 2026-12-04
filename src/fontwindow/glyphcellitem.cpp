@@ -55,6 +55,13 @@ void GlyphCellItem::setGlyph(Glyph* glyph)
   this->glyph = glyph;
 
   connect(this->glyph, &Glyph::valueChanged, this, &GlyphCellItem::glyphChanged);
+  connect(glyph->font, &Font::glyphAboutToBeRemoved, this, [this](Glyph* removed) {
+    if (removed != this->glyph) return;
+    this->glyph = nullptr;
+    auto* grid = qobject_cast<FontScene*>(scene());
+    if (grid) { grid->removeItem(this); grid->repositionItems(); }
+    deleteLater();
+  });
 
   header->setText(glyph->name());
   setPath();
@@ -231,19 +238,11 @@ void GlyphCellItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event)
       QString text = QInputDialog::getText(nullptr, tr("Glyph Name"), tr("Glyph name:"), QLineEdit::Normal, glyph->name() + ".ii", &ok);
       if (ok && !text.isEmpty()) {
 
-        if (font->glyphperName.contains(text)) {
-          QMessageBox msgBox;
-          msgBox.setText("Name exists!");
-          msgBox.exec();
+        auto* newglyph = font->duplicateGlyph(glyph, text.trimmed());
+        if (!newglyph) {
+          QMessageBox::warning(nullptr, tr("Cannot duplicate glyph"), font->projectError);
           return;
         }
-        QString source = glyph->source();
-        Glyph* newglyph = new Glyph(source, glyph->font);
-        newglyph->setName(text);
-        newglyph->setUnicode(-1);
-        int fromindex = glyph->font->glyphs.indexOf(glyph);
-        font->glyphs.insert(fromindex + 1, newglyph);
-        font->glyphperName.insert(text, newglyph);
         GlyphCellItem* cell = new GlyphCellItem();
         cell->setGlyph(newglyph);
 
@@ -256,11 +255,7 @@ void GlyphCellItem::contextMenuEvent(QGraphicsSceneContextMenuEvent* event)
 
     }
     else if (a->text() == "Delete") {
-      if (!font->removeGlyph(glyph)) return;
-      glyph = nullptr;
-      fontscene->removeItem(this);
-      fontscene->repositionItems();
-      deleteLater();
+      if (!font->removeGlyph(glyph)) QMessageBox::warning(nullptr, tr("Cannot delete glyph"), font->projectError);
     }
   }
 

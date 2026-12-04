@@ -39,11 +39,68 @@ static void checkGlyphParserDiagnostics() {
   }
 }
 
+static void checkProjectEdits() {
+  QTemporaryDir temporary;
+  QDir root(temporary.path());
+  require(root.mkpath("original/sources") && root.mkpath("original/images"), "create copy fixture");
+  QDir original(root.filePath("original"));
+  const auto main = original.filePath("sample.mp");
+  write(main, "lineheight:=88;penwidth:=88;nuqta:=123.2;showAnchors:=0;\n");
+  write(original.filePath("font-project.json"), R"({"schemaVersion":2,"groups":[],"glyphGroups":{},"internalParameters":[],"glyphFiles":["sources/a.mp","sources/b.mp"]})");
+  const QByteArray a = "defchar(first,123,300,-1,-1);\n%%beginpaths\nfill (0,0)--(100,0)--(0,100)--cycle;\n%%endpaths\nenddefchar;\n";
+  const QByteArray b = "defchar(second,124,300,-1,-1);\n%%beginpaths\n%%endpaths\nenddefchar;\n";
+  write(original.filePath("sources/a.mp"), a); write(original.filePath("sources/b.mp"), b);
+  write(original.filePath("images/paper"), "local reference");
+  write(original.filePath("settings.mp"), "copySetting:=1;\n");
+  write(root.filePath("external.png"), "linked reference");
+  Font font; load(font, main);
+  auto* first = font.glyphperName.value("first");
+  auto* second = font.glyphperName.value("second");
+  require(first && second, "loaded fixture");
+  first->setPropertyWithUndo("width", 380);
+  second->setPropertyWithUndo("width", 420);
+  require(font.moveGlyphs({first}, "sources/b.mp") && font.discardGlyphChanges(first), "discard glyph and source move");
+  require(first->width() == 300 && first->sourceFile() == "sources/a.mp" && first->undoStack()->count() == 0 &&
+          second->width() == 420 && font.hasSourceChanges(), "discard isolates one glyph");
+  auto* copy = font.duplicateGlyph(first, "first.copy");
+  require(copy && copy->sourceFile() == first->sourceFile() && copy->unicode() == -1 &&
+          copy->getPath() == first->getPath() && font.glyphperName.value("first") == first, "duplicate keeps identity and source");
+  require(!font.duplicateGlyph(first, "first") && !font.duplicateGlyph(first, "bad name"), "reject invalid duplicates");
+  QPointer<Glyph> scratch = font.duplicateGlyph(first, "discard.me");
+  require(scratch && font.discardGlyphChanges(scratch) && !scratch, "discard removes unsaved creation");
+  auto image = copy->image(); image.path = "../external.png"; copy->setImage(image);
+  require(root.mkpath("occupied/sources"), "prepare collision");
+  write(root.filePath("occupied/sources/keep"), "untouched");
+  require(!font.saveAs(root.filePath("occupied/alternative.mp")) && font.filePath() == main &&
+          read(root.filePath("occupied/sources/keep")) == "untouched" && !root.exists("occupied/alternative.mp") &&
+          font.hasSourceChanges(), "failed copy preserves both projects");
+  // A nested destination must not be recursively copied into itself.
+  const auto entry = original.filePath("copy/alternative.mp");
+  require(font.saveAs(entry), font.projectError);
+  const QDir destination(QFileInfo(entry).absolutePath());
+  require(read(original.filePath("sources/a.mp")) == a && read(original.filePath("sources/b.mp")) == b &&
+          font.filePath() == entry && font.mpFont().projectFile() == entry.toStdString() &&
+          !font.hasSourceChanges(), "Save As switches model and runtime after publishing");
+  require(read(destination.filePath("images/paper")) == "local reference" &&
+          read(destination.filePath(copy->image().path)) == "linked reference" &&
+          !copy->image().path.startsWith("..") && !destination.exists("copy"), "independent local and linked assets");
+  write(destination.filePath("settings.mp"), "copySetting:=42;\n");
+  font.executeMetaPost("input settings;");
+  require(font.getNumericVariable("copySetting") == 42 && read(original.filePath("settings.mp")) == "copySetting:=1;\n",
+          "the open MetaPost engine reads inputs from the copied project");
+  copy->setWidth(555); require(font.saveFile(), font.projectError);
+  Font reopened; load(reopened, entry);
+  require(reopened.glyphperName.value("first.copy")->width() == 555 &&
+          reopened.glyphperName.value("first")->width() == 300 && reopened.glyphperName.value("second")->width() == 420 &&
+          read(original.filePath("sources/a.mp")) == a, "copy, save, reopen and edit independently");
+}
+
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   try {
     require(argc == 2, "Expected a Madina source directory");
     checkGlyphParserDiagnostics();
+    checkProjectEdits();
     const QString source = argv[1];
     const auto original = read(source + "/glyphs.mp");
     ProjectMetadata sourceMetadata;

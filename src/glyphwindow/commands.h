@@ -32,7 +32,8 @@ private:
 class GlyphSourceChangeCommand : public QUndoCommand
 {
 public:
-  GlyphSourceChangeCommand(Glyph* glyph, const QString& name, QString oldvalue, QString newvalue, bool structureChanged, QUndoCommand* parent = 0);
+  GlyphSourceChangeCommand(Glyph* glyph, const QString& name, QString oldvalue, QString newvalue, bool structureChanged,
+                           QUndoCommand* parent = nullptr, bool alreadyApplied = false);
   void undo() Q_DECL_OVERRIDE;
   void redo() Q_DECL_OVERRIDE;
   //bool mergeWith(const QUndoCommand *command) Q_DECL_OVERRIDE;
@@ -43,6 +44,7 @@ private:
   QString m_oldValue;
   QString m_newValue;
   bool m_structureChanged;
+  bool alreadyApplied_;
 
 };
 

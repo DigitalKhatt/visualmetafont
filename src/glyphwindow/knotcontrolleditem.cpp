@@ -205,40 +205,29 @@ bool KnotControlledItem::moveMinMaxDeltas(QGraphicsItem* watched, QGraphicsScene
   return true;
 
 }
-bool KnotControlledItem::updateControlledPoint(MFExpr* expr, int position, QPointF diff, bool rountmodif) {
-  bool ret = false;
-  if (expr->isConstant(position)) {
-    auto value = expr->constantValue(position).toPointF() + diff;
-    if(rountmodif) value = value.toPoint();
-    expr->setConstantValue(position, value);
-    ret = true;
+MFExpr* KnotControlledItem::editablePoint(MFExpr* expr, int& position, Glyph::Param*& parameter) const {
+  parameter = nullptr;
+  if (!expr) return nullptr;
+  if (!expr->isConstant(position)) {
+    const auto key = expr->paramName(position);
+    const auto it = m_glyph->params.find(key);
+    parameter = m_glyph->dependents.value(key, it == m_glyph->params.end() ? nullptr : &it->second);
+    if (!parameter) return nullptr;
+    expr = parameter->expr.get();
+    position = 0; // A variable used as an interpolation argument refers to the pair itself.
   }
-  else {
-    auto parmName = expr->paramName(position);
-    if (m_glyph->dependents.contains(parmName)) {
-      auto param = m_glyph->dependents.value(parmName);
-      parmName = param->name;
-    }
-    if (!parmName.isEmpty()) {
-      auto latinName = parmName.toLatin1();
-      auto& param = m_glyph->params[parmName];
-      if (param.expr->isConstant(position)) {
-        QPointF pair = param.expr->constantValue(position).toPointF() + diff;
-        if(!rountmodif) pair = pair.toPoint();
-        param.expr->setConstantValue(position, pair);
-        m_glyph->setProperty(parmName.toLatin1(), pair);
-        ret = true;
-      }
-      /*
-      QVariant val = m_glyph->property(latinName);
-      if (QVariant::PointF == val.type()) {
-        QPointF point = val.toPointF();
-        m_glyph->setProperty(latinName, point + diff);
-        ret = true;
-      }*/
-    }
-  }
-  return ret;
+  return expr && expr->isConstant(position) && expr->constantValue(position).type() == QVariant::PointF ? expr : nullptr;
+}
+
+bool KnotControlledItem::updateControlledPoint(MFExpr* expr, int position, QPointF diff, bool roundModifier) {
+  Glyph::Param* parameter;
+  expr = editablePoint(expr, position, parameter);
+  if (!expr) return false;
+  auto value = expr->constantValue(position).toPointF() + diff;
+  if (parameter ? !roundModifier : roundModifier) value = value.toPoint();
+  expr->setConstantValue(position, value);
+  if (parameter) m_glyph->setProperty(parameter->name.toLatin1(), value);
+  return true;
 }
 bool KnotControlledItem::sceneEventFilter(QGraphicsItem* watched, QEvent* event) {
   if (!isEnabled()) {
@@ -265,7 +254,7 @@ bool KnotControlledItem::sceneEventFilter(QGraphicsItem* watched, QEvent* event)
 
     if (watched == incurve) {
 
-      int expIndex = scene->getControlledPosition(me);
+      int expIndex = scene->getControlledPosition();
 
       updateControlledPoint(m_glyphknot->expr.get(), expIndex, diff, alt);
 
@@ -985,7 +974,7 @@ bool KnotControlledItem::updateControlPoint(QGraphicsSceneMouseEvent* event, boo
   QLineF currentline(QPointF(), incurve->mapFromScene(item->scenePos()));
   double ang = currentline.angleTo(line);
   double radianAngle = qDegreesToRadians(ang);
-  int expIndex = scene->getControlledPosition(event);
+  int expIndex = scene->getControlledPosition();
 
   //Controls
   if (controlValue.type == Glyph::mpgui_explicit) {

@@ -20,6 +20,7 @@ class MetaPostEditor : public QWidget {
   void initializeSource(const QString& source);
   void synchronizeSource(const QString& source);
   void beginExecution();
+  void showExecutionError(const QString& message, int line, int column);
   bool hasPendingChanges() const;
   bool hasConflict() const { return conflict_; }
   void setPointTopology(const QMap<int,QSet<int>>& topology);
@@ -63,6 +64,8 @@ class MetaPostEditor : public QWidget {
   QPushButton* useDrawing_;
   QString source_;
   QString incoming_;
+  QString executionError_;
+  int errorLine_ = 0;
   bool conflict_ = false;
   bool updatingSource_ = false;
   QMap<int,QSet<int>> pointTopology_;

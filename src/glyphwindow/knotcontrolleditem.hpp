@@ -94,5 +94,6 @@ private:
 
 
 	bool updateControlledPoint(MFExpr* expr, int position, QPointF diff, bool rountmodif);
+	MFExpr* editablePoint(MFExpr* expression, int& position, Glyph::Param*& parameter) const;
 };
 #endif // KNOTCONTROLLEDITEM_H

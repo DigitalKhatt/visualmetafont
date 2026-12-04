@@ -65,23 +65,84 @@ Glyph::Param& Glyph::Param::operator=(Glyph::Param&& a) {
   return *this;
 }
 
-Glyph::Glyph(QString code, Font* parent) : QObject((QObject*)parent) {
-  edge = NULL;
-  this->font = parent;
-  m_unicode = -1;
-  m_charcode = -1;
-
+Glyph::Glyph(Font* parent, bool publishName) : QObject(parent), font(parent), isDirty(true),
+    publishName_(publishName), m_unicode(-1), m_charcode(-1), m_width(0), m_height(0),
+    m_depth(0), edge(nullptr), isSetSource(true), m_undoStack(new QUndoStack(this)) {
   for (const auto& axis : font->project.internalParameters()) axisNames.push_back(axis.key);
-  this->setSource(code);
-
-  m_undoStack = new QUndoStack(this);
-
   for (const auto& axis : font->project.internalParameters()) {
     QObject::setProperty(axis.key.toUtf8(), QVariant::fromValue(AxisType{axis.defaultValue}));
   }
 }
 
+Glyph::Glyph(QString code, Font* parent) : Glyph(parent, true) { setSource(code); }
+
 Glyph::~Glyph() {
+  clearControlledPaths();
+}
+void Glyph::clearControlledPaths() {
+  // The last point of a closed contour can alias the first.
+  QSet<Knot*> knots;
+  for (const auto& path : controlledPaths)
+    for (auto* knot : path) knots.insert(knot);
+  qDeleteAll(knots);
+  controlledPaths.clear();
+  controlledPathNames.clear();
+}
+
+static int metaPostErrorLine(const QString& log, const QString& glyphName, const QString& draft) {
+  static const QRegularExpression location(QStringLiteral(R"((?:^|\n)l\.(\d+)\s)"));
+  const auto match = location.match(log);
+  if (match.hasMatch()) return match.captured(1).toInt();
+  // MetaPost expands defchar as a macro. Its stack then contains the offending
+  // source fragment but may report only the enddefchar invocation as a location.
+  const auto lines = draft.split('\n');
+  const auto macro = glyphName + "$->";
+  for (const auto& frame : log.split('\n')) {
+    if (!frame.startsWith(macro)) continue;
+    auto fragment = frame.mid(macro.size()).section("...", -1).simplified().remove(' ');
+    // A short statement can share its frame with the end of the previous one.
+    const int previous = fragment.lastIndexOf(';', fragment.size() - 2);
+    if (previous >= 0) fragment = fragment.mid(previous + 1);
+    if (fragment.size() < 5) continue;
+    int found = 0;
+    for (int i = 0; i < lines.size(); ++i) {
+      const auto line = lines[i].simplified();
+      if (line.startsWith('%') || !QString(line).remove(' ').contains(fragment)) continue;
+      if (found) return 0;
+      found = i + 1;
+    }
+    if (found) return found;
+  }
+  return 0;
+}
+
+Glyph::Diagnostic Glyph::applyDraft(const QString& draft) {
+  Glyph candidate(font, false);
+  glyphparser::Driver parser(candidate);
+  if (!parser.parse_string(draft.toStdString(), name().toStdString()))
+    return {parser.diagnostic.empty() ? tr("Invalid glyph definition.") : QString::fromStdString(parser.diagnostic),
+            parser.errorLine, parser.errorColumn};
+  if (parser.glyphCount != 1) return {tr("Enter one complete glyph definition."), 1};
+  if (auto* existing = font->glyphperName.value(candidate.name()); existing && existing != this)
+    return {tr("A glyph named %1 already exists.").arg(candidate.name()), 1};
+  if (candidate.m_components.contains(nullptr)) return {tr("Unknown glyph in drawcomponent.")};
+  QString error;
+  if (!font->previewGlyph(this, candidate.name(), draft, {}, &error, &candidate.pictureNames)) {
+    return {error, metaPostErrorLine(error, candidate.name(), draft)};
+  }
+  const auto previous = source();
+  {
+    const QSignalBlocker guard(this);
+    setSource(draft);
+    if (getEdge()) return {}; // The undo command publishes the successful edit.
+    error = getLog().trimmed();
+    if (error.isEmpty()) error = tr("The glyph did not produce a drawing.");
+    setSource(previous);
+    getEdge();
+  }
+  // Rebind scene items to the restored knots and edge before returning the error.
+  emit valueChanged("source", true);
+  return {error, metaPostErrorLine(error, candidate.name(), draft)};
 }
 void Glyph::setBeginMacroName(QString macro) {
   m_beginmacroname = macro;
@@ -92,12 +153,13 @@ QString Glyph::beginMacroName() {
 
 void Glyph::setSource(QString source, bool structureChanged) {
   isSetSource = true;
-  blockSignals(true);
+  const bool previouslyBlocked = blockSignals(true);
   isDirty = true;
 
   params.clear();
   dependents.clear();
   pictureNames.clear();
+  parameterRanges_.clear();
 
   QList<QByteArray>
       dynamicProperties = dynamicPropertyNames();
@@ -117,7 +179,7 @@ void Glyph::setSource(QString source, bool structureChanged) {
   }
 
   m_components.clear();
-  controlledPaths.clear();
+  clearControlledPaths();
 
   m_body = "";
   m_verbatim = "";
@@ -133,7 +195,7 @@ void Glyph::setSource(QString source, bool structureChanged) {
 
   isSetSource = false;
 
-  blockSignals(false);
+  blockSignals(previouslyBlocked);
 
   // auto gg = receivers(SIGNAL(valueChanged(QString)));
 
@@ -323,10 +385,10 @@ void Glyph::setName(QString name) {
   if (name == m_name)
     return;
 
-  font->glyphperName.remove(name);
+  if (publishName_ && font->glyphperName.value(m_name) == this) font->glyphperName.remove(m_name);
   m_name = name;
   isDirty = true;
-  font->glyphperName.insert(m_name, this);
+  if (publishName_) font->glyphperName.insert(m_name, this);
   if (m_unicode == -1) {
     m_charcode = -1;
   }
@@ -442,12 +504,12 @@ void Glyph::setComponent(QString name, double x, double y, double t1, double t2,
   isDirty = true;
 
   ComponentInfo component;
-  Glyph* glyph = font->glyphperName[name];
+  Glyph* glyph = font->glyphperName.value(name);
   component.pos = QPointF(x, y);
   QTransform transform(t1, t2, t3, t4, 0, 0);
   component.transform = transform;
   m_components[glyph] = component;
-  connect(glyph, &Glyph::valueChanged, this, &Glyph::componentChanged);
+  if (glyph) connect(glyph, &Glyph::valueChanged, this, &Glyph::componentChanged);
 
   emit valueChanged("components");
 }
@@ -648,6 +710,7 @@ mp_edge_object* Glyph::getEdge() {
   if (edge == nullptr) {
     return edge;
   }
+  readParameterRanges();
 
   QPointF translate;
   if (edge != nullptr) {
@@ -668,6 +731,50 @@ mp_edge_object* Glyph::getEdge() {
   }
 
   return edge;
+}
+
+void Glyph::readParameterRanges() {
+  parameterRanges_.clear();
+  if (!m_verbatim.contains("max") && !m_body.contains("max")) return;
+  // Read the actual evaluated bounds of an authored clamp. Pair names and
+  // literal limits are local to the definition and may differ between glyphs.
+  static const QRegularExpression clamp(QStringLiteral(
+      R"(\bparams\s*([0-9]+)\s*:=\s*max\s*\(\s*(?:xpart\s+([A-Za-z][\w.]*)|([-+\d.]+))\s*,\s*min\s*\(\s*(?:ypart\s+([A-Za-z][\w.]*)|([-+\d.]+))\s*,\s*([\w.]+)\s*\)\s*\))"));
+  auto code = m_verbatim + "\n" + m_body;
+  code.remove(QRegularExpression("%[^\n]*"));
+  auto matches = clamp.globalMatch(code);
+  while (matches.hasNext()) {
+    const auto m = matches.next();
+    const int slot = m.captured(1).toInt();
+    for (const auto& axis : font->project.internalParameters()) {
+      if (axis.metaPostIndex != slot || (m.captured(6) != axis.key && m.captured(6) != "params" + QString::number(slot))) continue;
+      QPointF lo, hi;
+      bool okLo = false, okHi = false;
+      double low = m.captured(3).toDouble(&okLo), high = m.captured(5).toDouble(&okHi);
+      if (!m.captured(2).isEmpty() && (okLo = font->getPairVariable(m.captured(2), lo))) low = lo.x();
+      if (!m.captured(4).isEmpty() && (okHi = font->getPairVariable(m.captured(4), hi))) high = hi.y();
+      if (okLo && okHi && std::isfinite(low) && std::isfinite(high) && low <= high)
+        parameterRanges_.insert(slot, QPointF(low, high));
+    }
+  }
+}
+
+QPair<double, double> Glyph::parameterRange(const ProjectParameter& axis) {
+  getEdge();
+  if (parameterRanges_.contains(axis.metaPostIndex)) {
+    const auto range = parameterRanges_.value(axis.metaPostIndex);
+    auto designValue = [&](double v) {
+      if (v == 0) return axis.defaultValue;
+      if (axis.metaPostMapping == "absolute") return v;
+      if (axis.metaPostMapping == "normalized")
+        return axis.defaultValue + v * (v < 0 ? axis.defaultValue - axis.minimum : axis.maximum - axis.defaultValue);
+      return axis.defaultValue + v;
+    };
+    const double low = qMax(axis.minimum, designValue(range.x()));
+    const double high = qMin(axis.maximum, designValue(range.y()));
+    if (low <= axis.defaultValue && axis.defaultValue <= high) return {low, high};
+  }
+  return {axis.minimum, axis.maximum};
 }
 
 Glyph::ComputedValues Glyph::getComputedValues() {

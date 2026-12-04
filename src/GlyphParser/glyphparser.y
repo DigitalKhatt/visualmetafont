@@ -70,7 +70,7 @@ glyphs :
  |  glyphs glyph
 ;
 
-glyph: beginchar backgroundimage componentsection paramsection verbatimsection pathssection bodysection T_ENDCHAR ';'   { /*printf("contents:%s\n", $T_GLYPHCONTENT);*/ }
+glyph: beginchar backgroundimage componentsection paramsection verbatimsection pathssection bodysection T_ENDCHAR ';' { ++driver.glyphCount; }
 ;
 
 beginchar: T_BEGINCHAR '(' T_EALPHA[name] ',' T_NUMBER[unicode] ',' T_NUMBER[width] ',' T_NUMBER[height] ',' T_NUMBER[depth]  ')' ';'

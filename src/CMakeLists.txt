@@ -232,6 +232,7 @@ set(MetaFont
   metafont/projectmetadata.cpp
   metafont/projectmetadata.hpp
   metafont/font.cpp
+  metafont/projectcopy.cpp
   metafont/font.hpp
   metafont/glyph.cpp
   metafont/glyph.hpp

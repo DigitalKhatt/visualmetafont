@@ -201,7 +201,8 @@ void GlyphParameterController::addProperties()
         QtProperty* subProperty = m_axisManager->addProperty(descriptor.label);
         subProperty->setToolTip(QString("Internal parameter • params%1 • default %2\n%3")
             .arg(descriptor.metaPostIndex).arg(descriptor.defaultValue).arg(descriptor.description));
-        m_axisManager->setRange(subProperty, descriptor.minimum, descriptor.maximum);
+        const auto range = m_glyph->parameterRange(descriptor);
+        m_axisManager->setRange(subProperty, range.first, range.second);
         m_axisManager->setDecimals(subProperty, 2);
         m_axisManager->setValue(subProperty, vv.value);
         m_axisManager->setSingleStep(subProperty, descriptor.step);

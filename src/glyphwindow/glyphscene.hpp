@@ -70,17 +70,21 @@ public:
   void setLayerLocked(const QString& name, bool locked);
   bool finalPositions() const { return finalPositions_; }
   void setFinalPositions(bool enabled);
+  enum class KnotEdit { Nudge, AlignHorizontally, AlignVertically };
+  int selectedKnotCount() const;
+  bool editSelectedKnots(KnotEdit edit, QPointF delta = {});
 
  signals:
   void picturesChanged();
   void anchorsChanged();
   void anchorSelectionChanged(QString key);
+  void knotEditMessage(QString message);
 
  public:
 
 	QSet<int> currentPressdKeys;
 
-	int getControlledPosition(QGraphicsSceneMouseEvent* event) {
+	int getControlledPosition() const {
 
 		auto scene = this;
 
@@ -136,6 +140,7 @@ private slots:
 	void glyphValueChanged(QString name, bool structureChanged);
 	void selectionChangedSlot();
 private:
+  QVector<KnotControlledItem*> selectedKnots() const;
   bool rebuilding_ = false;
   QSet<QString> hiddenAnchors_;
   QString selectedAnchorKey_;

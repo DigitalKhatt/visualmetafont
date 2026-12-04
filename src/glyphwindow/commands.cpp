@@ -57,7 +57,7 @@ int ChangeGlyphPropertyCommand::id() const
 }
 
 GlyphSourceChangeCommand::GlyphSourceChangeCommand(Glyph* glyph, const QString& name, QString oldvalue, QString newvalue,
-  bool structureChanged, QUndoCommand* parent) : QUndoCommand(parent)
+  bool structureChanged, QUndoCommand* parent, bool alreadyApplied) : QUndoCommand(parent), alreadyApplied_(alreadyApplied)
 {
   setText(QObject::tr(name.toLatin1()));
 
@@ -73,6 +73,11 @@ void GlyphSourceChangeCommand::undo()
 
 void GlyphSourceChangeCommand::redo()
 {
+  if (alreadyApplied_) {
+    alreadyApplied_ = false;
+    emit m_glyph->valueChanged("source", m_structureChanged);
+    return;
+  }
   m_glyph->setSource(m_newValue, m_structureChanged);
 }
 GlyphParamsChangeCommand::GlyphParamsChangeCommand(Glyph* glyph, const QString& name, QMap<QString, QVariant> oldvalue, QMap<QString, QVariant> newvalue,

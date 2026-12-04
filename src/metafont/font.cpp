@@ -68,7 +68,8 @@ bool Font::loadFile(const QString& fileName) {
 
   auto parentPath = p1.parent_path();
   m_currentDir = QString::fromStdString(parentPath.string());
-  m_mpFont.initialize(initMF.toLocal8Bit().toStdString(), p1);
+  initialProgram_ = initMF;
+  m_mpFont.initialize(initialProgram_.toLocal8Bit().toStdString(), p1);
   synchronizeAnchorVisibility();
   m_fontName = QString::fromStdString(m_mpFont.fontName());
 
@@ -217,6 +218,13 @@ bool Font::hasSourceChanges() {
 bool Font::saveFile() {
   projectError.clear();
   if (m_path.isEmpty()) return false;
+  QVector<GlyphSourceDocument> parsed;
+  if (!writeSources(QDir(m_currentDir), parsed)) return false;
+  acceptSavedSources(parsed);
+  return true;
+}
+bool Font::writeSources(const QDir& directory, QVector<GlyphSourceDocument>& parsed,
+                        const QHash<const Glyph*, QString>& sources) {
   QSet<QString> names;
   for (auto* glyph : glyphs) {
     if (glyph->name().isEmpty() || names.contains(glyph->name()) || !glyphOrigins_.contains(glyph)) {
@@ -226,22 +234,22 @@ bool Font::saveFile() {
     names.insert(glyph->name());
   }
   QVector<QByteArray> rendered;
-  QVector<GlyphSourceDocument> parsed;
   for (int fileIndex = 0; fileIndex < sourceFiles_.size(); ++fileIndex) {
     QMap<int, QString> replacements;
     QStringList appended;
     QSet<int> retainedBlocks;
     for (auto* glyph : glyphs) {
       const auto& origin = glyphOrigins_[glyph];
+      const auto source = sources.contains(glyph) ? sources.value(glyph) : glyph->source();
       if (origin.file == fileIndex && origin.block >= 0) {
         retainedBlocks.insert(origin.block);
         if (origin.target != sourceFiles_[fileIndex].path) replacements.insert(origin.block, {});
-        else if (glyph->source() != origin.canonical) replacements.insert(origin.block, glyph->source().trimmed());
+        else if (source != origin.canonical) replacements.insert(origin.block, source.trimmed());
       }
       if (origin.target == sourceFiles_[fileIndex].path && (origin.file != fileIndex || origin.block < 0)) {
         // A pure move retains the original definition's formatting.
-        appended.append(origin.file >= 0 && origin.block >= 0 && glyph->source() == origin.canonical
-            ? sourceFiles_[origin.file].document.blocks[origin.block].source : glyph->source().trimmed());
+        appended.append(origin.file >= 0 && origin.block >= 0 && source == origin.canonical
+            ? sourceFiles_[origin.file].document.blocks[origin.block].source : source.trimmed());
       }
     }
     // Deleted glyphs no longer occur in glyphs. Remove their original source
@@ -257,7 +265,7 @@ bool Font::saveFile() {
   // for untouched files; a previous partially completed save may match rendered.
   std::vector<std::unique_ptr<QSaveFile>> pending;
   for (int i = 0; i < sourceFiles_.size(); ++i) {
-    const auto path = QDir(m_currentDir).filePath(sourceFiles_[i].path);
+    const auto path = directory.filePath(sourceFiles_[i].path);
     QFile current(path);
     if (!current.open(QIODevice::ReadOnly)) { projectError = path + ": " + current.errorString(); return false; }
     const auto onDisk = current.readAll();
@@ -279,6 +287,9 @@ bool Font::saveFile() {
       return false;
     }
   }
+  return true;
+}
+void Font::acceptSavedSources(const QVector<GlyphSourceDocument>& parsed) {
   QHash<QString, Glyph*> currentGlyphs;
   for (auto* glyph : glyphs) currentGlyphs.insert(glyph->name(), glyph);
   glyphOrigins_.clear();
@@ -290,7 +301,6 @@ bool Font::saveFile() {
     }
   }
   emit sourcesSaved();
-  return true;
 }
 
 QStringList Font::glyphSourceFiles() const {
@@ -361,11 +371,53 @@ bool Font::removeGlyph(Glyph* glyph) {
     projectError = "Glyph is not part of this project";
     return false;
   }
+  for (auto* other : glyphs) {
+    if (other != glyph && other->m_components.contains(glyph)) {
+      projectError = tr("%1 is used as a component of %2.").arg(glyph->name(), other->name());
+      return false;
+    }
+  }
+  emit glyphAboutToBeRemoved(glyph);
   glyphs.removeOne(glyph);
   glyphperName.remove(glyph->name());
   glyphOrigins_.remove(glyph);
   synchronizeGlyphSources();
   delete glyph;
+  return true;
+}
+
+Glyph* Font::duplicateGlyph(Glyph* original, const QString& name) {
+  if (!glyphOrigins_.contains(original)) { projectError = tr("Unknown source glyph."); return nullptr; }
+  auto* copy = createGlyph(name, -1, glyphSourceFile(original));
+  if (!copy) return nullptr;
+  QString source = original->source();
+  // source() emits the canonical header, including the macro and Unicode.
+  const int afterUnicode = source.indexOf(',', source.indexOf(',') + 1);
+  source.replace(0, afterUnicode, original->beginMacroName() + "(" + name + ",-1");
+  copy->setSource(source);
+  m_mpFont.registerGlyphSource(name.toStdString(), copy->source().toStdString(),
+                               copy->beginMacroName().toStdString(), -1);
+  return copy;
+}
+
+bool Font::discardGlyphChanges(Glyph* glyph) {
+  if (!glyphOrigins_.contains(glyph)) return false;
+  const auto origin = glyphOrigins_.value(glyph);
+  if (origin.file < 0) return removeGlyph(glyph);
+  const auto& saved = sourceFiles_[origin.file];
+  const auto& block = saved.document.blocks[origin.block];
+  auto* other = glyphperName.value(block.name);
+  if (other && other != glyph) {
+    projectError = tr("Another glyph now uses the saved name %1.").arg(block.name);
+    return false;
+  }
+  if (glyphHasSourceChanges(glyph)) {
+    glyphOrigins_[glyph].target = saved.path;
+    glyph->setSource(block.source);
+    glyph->undoStack()->clear();
+    orderGlyphsBySource();
+    synchronizeGlyphSources();
+  }
   return true;
 }
 
@@ -407,16 +459,16 @@ MPFont& Font::mpFont() {
   return m_mpFont;
 }
 
+static QString resetPictures(const QVector<QString>& pictureNames) {
+  if (pictureNames.isEmpty()) return {};
+  QString reset = "picture vmfFinalSourceCapture; vmfFinalSourceCapture:=nullpicture;";
+  for (const auto& name : pictureNames)
+    reset += QString("picture %1; %1:=nullpicture; picture %1.vmfSourceCapture; %1.vmfSourceCapture:=nullpicture;").arg(name);
+  return reset;
+}
+
 std::string Font::executeMetaPost(std::string command) {
-  // Managed pictures belong to this render request, including requests from
-  // specialized editors. Reset them before execution to avoid stale captures
-  // and controlledImage accumulation across successive previews.
-  if (!pictureNames.isEmpty()) {
-    QString reset="picture vmfFinalSourceCapture; vmfFinalSourceCapture:=nullpicture;";
-    for (const auto& name:pictureNames)
-      reset+=QString("picture %1; %1:=nullpicture; picture %1.vmfSourceCapture; %1.vmfSourceCapture:=nullpicture;").arg(name);
-    command.insert(0,reset.toStdString());
-  }
+  command.insert(0, resetPictures(pictureNames).toStdString());
   std::vector<std::string> names;
   names.reserve(pictureNames.size());
   for (const auto& name : pictureNames) names.push_back(name.toStdString());
@@ -431,6 +483,53 @@ std::vector<mp_edge_object*> Font::getEdges() const {
 
 mp_edge_object* Font::getEdge(int charCode) {
   return m_mpFont.edge(charCode);
+}
+
+mp_edge_object* Font::previewGlyph(Glyph* glyph, const QString& name, const QString& source,
+                                   const QMap<QString, double>& coordinates, QString* error,
+                                   const QVector<QString>* draftPictures) {
+  error->clear();
+  try {
+    const bool firstPreview = !previewFont_;
+    if (firstPreview) {
+      previewSources_.clear();
+      previewFont_ = std::make_unique<MPFont>();
+      previewFont_->initialize(initialProgram_.toLocal8Bit().toStdString(), m_path.toStdString());
+    }
+    QString defaults = QStringLiteral("save params;");
+    QString program = resetPictures(draftPictures ? *draftPictures : glyph->pictureNames) +
+                      QStringLiteral("save params;showAnchors:=%1;").arg(anchorsVisible_ ? 1 : 0);
+    bool scaled = false;
+    for (const auto& axis : project.internalParameters()) {
+      const QString assignment = QStringLiteral("params%1:=%2;").arg(axis.metaPostIndex);
+      defaults += assignment.arg(axis.metaPostValue(axis.defaultValue), 0, 'g', 15);
+      const double value = axis.metaPostValue(coordinates.value(axis.key, glyph->axis(axis.key)));
+      program += assignment.arg(value, 0, 'g', 15);
+      if (axis.metaPostIndex == 100) scaled = value != 0;
+    }
+    // A fresh interpreter needs the accepted definitions in project order, including
+    // the selected glyph if a later definition calls its macro or reads its picture.
+    for (auto* dependency : glyphs) {
+      if (dependency == glyph && !firstPreview) continue;
+      const auto definition = dependency->source();
+      if (previewSources_.value(dependency->name()) == definition) continue;
+      try { previewFont_->execute((resetPictures(dependency->pictureNames) + defaults + definition).toLatin1().toStdString()); }
+      catch (const std::exception&) { /* An unrelated unfinished glyph can still be edited. */ }
+      previewSources_.insert(dependency->name(), definition);
+    }
+    // A trial definition must be replaced by its accepted source if another glyph refers to it.
+    previewSources_.remove(name);
+    // Keep the prefix on the first source line for MetaPost diagnostics.
+    previewFont_->execute((program + source).toLatin1().toStdString());
+    const int code = scaled ? 983040 : int(previewFont_->numericVariable(name.toStdString()));
+    if (auto* edge = previewFont_->edge(code)) return edge;
+    *error = tr("The glyph did not produce a drawing.");
+  } catch (const std::exception& exception) {
+    *error = QString::fromUtf8(exception.what()).trimmed();
+    // A failed MetaPost program can leave open groups or change macro definitions.
+    previewFont_.reset();
+  }
+  return nullptr;
 }
 
 MPGlyphInfo Font::getMPGlyphInfo(int charCode) {

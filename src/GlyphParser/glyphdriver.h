@@ -35,6 +35,10 @@ namespace glyphparser {
 
 		/// stream name (file or input stream) used for error messages.
 		std::string streamname;
+		std::string diagnostic;
+		int errorLine = 1;
+		int errorColumn = 1;
+		int glyphCount = 0;
 
 		/** Invoke the scanner and parser for a stream.
 		* @param in	input stream

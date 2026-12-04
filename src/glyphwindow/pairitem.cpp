@@ -90,7 +90,7 @@ void PairItem::mouseMoveEvent(QGraphicsSceneMouseEvent* event)
   
   auto scene = (GlyphScene*)this->scene();
 
-  int position = scene->getControlledPosition(event);
+  int position = scene->getControlledPosition();
 
   auto expr = param.expr.get();
   if (expr->isConstant(position)) {

@@ -116,6 +116,19 @@ void GlyphView::zoomOut()
 }
 void GlyphView::keyPressEvent(QKeyEvent *event)
 {
+  if (!(event->modifiers() & ~Qt::ShiftModifier)) {
+    const int step = event->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1;
+    QPointF delta;
+    switch (event->key()) {
+      case Qt::Key_Left: delta.setX(-step); break;
+      case Qt::Key_Right: delta.setX(step); break;
+      case Qt::Key_Up: delta.setY(step); break;
+      case Qt::Key_Down: delta.setY(-step); break;
+    }
+    if (!delta.isNull() && glyphscene->editSelectedKnots(GlyphScene::KnotEdit::Nudge, delta)) {
+      event->accept(); return;
+    }
+  }
 	//centerOn(contour);
 	switch (event->key()) {
 	case Qt::Key_Plus:

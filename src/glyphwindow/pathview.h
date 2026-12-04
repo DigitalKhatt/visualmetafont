@@ -16,6 +16,7 @@ public:
 
   QSize minimumSizeHint() const override;
   QSize sizeHint() const override;
+  void setComparisonAxis(const QString& key);
 
 public slots:    
   void glyphChanged(QString name);
@@ -27,6 +28,11 @@ private:
   Glyph* glyph;
   //QPainterPath path;
   QPicture picture;
+  QString comparisonAxis_;
+  struct Sample { QString label; QPicture picture; QString error; };
+  QVector<Sample> samples_;
+  bool samplesDirty_ = true;
+  void refreshSamples();
 };
 
 #endif // PATHVIEW_H
