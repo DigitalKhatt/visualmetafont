@@ -23,7 +23,8 @@ class MetaPostEditor : public QWidget {
   bool hasPendingChanges() const;
   bool hasConflict() const { return conflict_; }
   void setPointTopology(const QMap<int,QSet<int>>& topology);
-  bool highlightDeclarations(const QStringList& keys);
+  bool highlightDeclarations(const QVector<QStringList>& keysByItem);
+  QStringList relatedKeys(const QStringList& keys) const;
 
  public slots:
   void showFind();
@@ -48,7 +49,6 @@ class MetaPostEditor : public QWidget {
   QVector<QTextCursor> matches() const;
   void rebuildSourceIndex();
   void selectDeclarationAtCursor();
-  QStringList relatedKeys(const QStringList& keys) const;
 
   QPlainTextEdit* edit_;
   QWidget* searchBar_;
@@ -67,5 +67,5 @@ class MetaPostEditor : public QWidget {
   bool updatingSource_ = false;
   QMap<int,QSet<int>> pointTopology_;
   QVector<SourceLinks::Declaration> declarations_;
-  QStringList highlightedDeclarations_;
+  QSet<QString> highlightedDeclarations_;
 };

@@ -307,7 +307,7 @@ void GlyphWindow::createAnchorsView() {
             if (!row) return;
             const auto key = row->data(1, Qt::UserRole).toString();
             scene->focusAnchor(key);
-            mpostEdit->highlightDeclarations({key});
+            mpostEdit->highlightDeclarations({{key}});
             for (auto* item : scene->items())
               if (item->data(0).toString() == "anchorMarker" && item->isVisible() &&
                   item->data(SourceLinks::KeysRole).toStringList().contains(key)) {
@@ -432,13 +432,19 @@ void GlyphWindow::updateSourceTopology() {
 }
 void GlyphWindow::drawingSelectionChanged() {
   if (scene->isRebuilding()) return;
-  QStringList keys;
-  for (auto* item:scene->selectedItems()) keys+=item->data(SourceLinks::KeysRole).toStringList();
-  const bool found=mpostEdit->highlightDeclarations(keys);
-  scene->highlightSourceKeys(keys);
+  QStringList selectedKeys;
+  QVector<QStringList> sourceKeysByItem;
+  for (auto* item : scene->selectedItems()) {
+    const auto itemKeys = item->data(SourceLinks::KeysRole).toStringList();
+    if (itemKeys.isEmpty()) continue;
+    selectedKeys.append(itemKeys.first());
+    sourceKeysByItem.append(itemKeys);
+  }
+  const bool found = mpostEdit->highlightDeclarations(sourceKeysByItem);
+  scene->highlightSourceKeys(mpostEdit->relatedKeys(selectedKeys));
   if (found) {
     metapostCode->show(); tabWidget->setCurrentIndex(0);
-  } else if (!keys.isEmpty()) statusBar()->showMessage(tr("No matching declaration in this glyph's current code; it may be inherited, generated, or changed in the draft."),5000);
+  } else if (!selectedKeys.isEmpty()) statusBar()->showMessage(tr("No matching declaration in this glyph's current code; it may be inherited, generated, or changed in the draft."),5000);
 }
 void GlyphWindow::createDockWindows() {
   metapostCode = new QDockWidget(tr("MetaFont Code"), this);

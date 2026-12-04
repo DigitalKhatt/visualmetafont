@@ -407,32 +407,37 @@ QStringList MetaPostEditor::relatedKeys(const QStringList& keys) const {
   }
   result.removeDuplicates(); return result;
 }
-bool MetaPostEditor::highlightDeclarations(const QStringList& keys) {
+bool MetaPostEditor::highlightDeclarations(const QVector<QStringList>& keysByItem) {
   highlightedDeclarations_.clear();
-  int first=-1;
-  // Item metadata lists its precise location first, then named-parameter fallbacks.
-  for (const auto& key:keys) {
-    for (const auto& declaration:declarations_) if (declaration.key==key) {
-      highlightedDeclarations_.append(key);
-      if (first<0) first=declaration.begin;
-    }
-    if (!highlightedDeclarations_.isEmpty()) break;
+  QHash<QString,int> firstPositions;
+  for (const auto& declaration : declarations_) {
+    const int previous = firstPositions.value(declaration.key, declaration.begin);
+    firstPositions.insert(declaration.key, qMin(previous, declaration.begin));
   }
-  if (first<0 && !keys.isEmpty() && keys.first().startsWith("point:")) {
-    auto fallback=keys.first().section(':',0,2)+":point";
-    for (const auto& declaration:declarations_) if (declaration.key==fallback) {
-      highlightedDeclarations_.append(fallback); first=declaration.begin; break;
+
+  int first = std::numeric_limits<int>::max();
+  for (auto candidates : keysByItem) {
+    if (candidates.isEmpty()) continue;
+    // A handle without its own declaration or a named parameter links to its knot.
+    const auto& identity = candidates.first();
+    if (identity.startsWith("point:") && !identity.endsWith(":point"))
+      candidates.append(identity.section(':', 0, 2) + ":point");
+    for (const auto& key : candidates) {
+      const auto position = firstPositions.constFind(key);
+      if (position == firstPositions.cend()) continue;
+      highlightedDeclarations_.insert(key);
+      first = qMin(first, position.value());
+      break;
     }
   }
   refreshSearch();
-  if (first>=0) {
-    const auto block=edit_->document()->findBlock(first);
-    const int top=edit_->cursorForPosition(QPoint(0,0)).blockNumber();
-    const int rows=qMax(1,edit_->viewport()->height()/edit_->fontMetrics().height());
-    if (block.blockNumber()<top || block.blockNumber()>=top+rows)
-      edit_->verticalScrollBar()->setValue(qMax(0,block.blockNumber()-2));
-  }
-  return first>=0;
+  if (highlightedDeclarations_.isEmpty()) return false;
+  const auto block = edit_->document()->findBlock(first);
+  const int top = edit_->cursorForPosition(QPoint(0,0)).blockNumber();
+  const int rows = qMax(1, edit_->viewport()->height() / edit_->fontMetrics().height());
+  if (block.blockNumber() < top || block.blockNumber() >= top + rows)
+    edit_->verticalScrollBar()->setValue(qMax(0, block.blockNumber()-2));
+  return true;
 }
 void MetaPostEditor::selectDeclarationAtCursor() {
   if (updatingSource_ || !edit_->hasFocus()) return;
@@ -449,7 +454,8 @@ void MetaPostEditor::selectDeclarationAtCursor() {
       keys.append(declaration.key); smallest=length;
     }
   }
-  keys.removeDuplicates(); highlightedDeclarations_=keys;
+  keys.removeDuplicates();
+  highlightedDeclarations_ = QSet<QString>(keys.cbegin(), keys.cend());
   refreshSearch(); emit declarationSelected(relatedKeys(keys));
 }
 void MetaPostEditor::search(bool backwards) {

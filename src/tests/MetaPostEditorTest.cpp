@@ -73,6 +73,15 @@ fill (0,0) -- (20,0) -- cycle;
   require(a.begin!=b.begin && source.mid(a.begin,a.end-a.begin)==source.mid(b.begin,b.end-b.begin), "Repeated coordinates use path identities");
   const auto right=find(SourceLinks::pointKey(0,0,"right")), left=find(SourceLinks::pointKey(0,1,"left"));
   require(source.mid(right.begin,right.end-right.begin)=="(1,2)" && source.mid(left.begin,left.end-left.begin)=="(3,4)", "Map individual control expressions");
+  MetaPostEditor editor;
+  editor.initializeSource(source);
+  editor.setPointTopology(topology);
+  const auto parameter = SourceLinks::parameterKey("z.p");
+  require(editor.highlightDeclarations({{right.key, parameter}, {SourceLinks::pointKey(1,1,"right")},
+      {SourceLinks::pointKey(9,0), parameter}, {SourceLinks::pointKey(9,1), parameter}}), "Resolve a mixed selection");
+  const auto spans = linkedSource(editor.textEdit());
+  require(spans.size() == 3 && spans.contains("(1,2)") && spans.contains("(20,0)") && spans.contains("z.p = (1,2);"),
+      "Each item gets its best declaration and a shared fallback is highlighted once");
   auto changed=source; changed.replace("fill (0,0) -- (20,0) -- cycle", "fill (0,0) -- (20,0) -- (30,0) -- cycle");
   for (const auto& d:SourceLinks::declarations(changed,topology))
     require(!d.key.startsWith("point:1:"), "An unexecuted topology change cannot select a different rendered point");
@@ -186,8 +195,12 @@ static void integration(const QString& screenshot) {
   write(dir.filePath("glyphs.mp"),R"(defchar(editor.test,123,300,-1,-1);
 %%beginparams
 z.p = (40,130);
+%%beginverbatim
+pair offsetPair;
+offsetPair := (10,0);
+%%endverbatim
 %%beginpaths
-fill (0,0)--(180,0)--(180,100)--(0,100)--cycle;
+fill liii0((0,0),offsetPair,(0,0))--(180,0)--liii0((180,100),offsetPair,(0,0))--(0,100)--cycle;
 %%endpaths
 %%beginbody
 pair indirect;
@@ -208,6 +221,34 @@ enddefchar;
   const auto original = glyph->source();
   window->activateWindow(); code->setFocus(); QApplication::processEvents();
   auto* view = window->findChild<GlyphView*>();
+  auto* firstKnot = itemWithKey(view->getScene(), SourceLinks::pointKey(0,0));
+  auto* otherKnot = itemWithKey(view->getScene(), SourceLinks::pointKey(0,2));
+  require(firstKnot && otherKnot, "Both interpolated knots have source identities");
+  view->setFocus();
+  QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->mapFromScene(firstKnot->scenePos()));
+  require(firstKnot->isSelected() && view->scene()->selectedItems().size() == 1, "Click selects one interpolated knot");
+  require(firstKnot->data(SourceLinks::HighlightRole).toBool() && !otherKnot->data(SourceLinks::HighlightRole).toBool(),
+      "Clicking a knot must not highlight another use of its interpolation macro or parameter");
+  const auto firstSource = linkedSource(code);
+  require(firstSource.size() == 1, "One selected knot has one source expression");
+  QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::ControlModifier, view->mapFromScene(otherKnot->scenePos()));
+  require(firstKnot->isSelected() && otherKnot->isSelected() && view->scene()->selectedItems().size() == 2,
+      "Modifier-click adds the second knot to the selection");
+  const auto bothSources = linkedSource(code);
+  require(bothSources.size() == 2 && bothSources.contains(firstSource.first()) && bothSources.join('\n').contains("(180,100)"),
+      "Each selected knot highlights its own source expression");
+  QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::ControlModifier, view->mapFromScene(otherKnot->scenePos()));
+  require(!otherKnot->data(SourceLinks::HighlightRole).toBool() && linkedSource(code) == firstSource,
+      "Toggling off a knot removes its canvas and source highlights");
+  view->scene()->clearSelection();
+  require(linkedSource(code).isEmpty(), "Clearing the selection clears the source highlights");
+  code->setFocus();
+  code->setTextCursor(code->document()->find("(180,100)"));
+  require(otherKnot->data(SourceLinks::HighlightRole).toBool() && !firstKnot->data(SourceLinks::HighlightRole).toBool(),
+      "Selecting an interpolation expression highlights its own knot");
+  code->setTextCursor(code->document()->find("offsetPair :="));
+  require(firstKnot->data(SourceLinks::HighlightRole).toBool() && otherKnot->data(SourceLinks::HighlightRole).toBool(),
+      "Selecting the shared parameter declaration highlights both uses");
   auto* parameter=itemWithKey(view->getScene(),SourceLinks::parameterKey("z.p"));
   require(parameter,"Parameter has a stable source identity");
   auto declaration=code->document()->find("z.p =");

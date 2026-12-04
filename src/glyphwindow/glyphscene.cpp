@@ -341,12 +341,7 @@ void GlyphScene::highlightSourceKeys(const QStringList& keys) {
   for (auto* item : items()) {
     const auto itemKeys = item->data(SourceLinks::KeysRole).toStringList();
     if (itemKeys.isEmpty()) continue;
-    bool highlight = false;
-    for (const auto& key : itemKeys)
-      if (keys.contains(key)) {
-        highlight = true;
-        break;
-      }
+    const bool highlight = keys.contains(itemKeys.first());
     item->setData(SourceLinks::HighlightRole,highlight);
     const auto kind = item->data(0).toString();
     if (kind == "anchorMarker" || kind == "anchorLeader") {

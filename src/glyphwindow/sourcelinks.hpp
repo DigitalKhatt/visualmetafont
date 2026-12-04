@@ -7,6 +7,7 @@
 
 namespace SourceLinks {
 // Item data is presentation state only; it never enters glyph source or undo.
+// The first key identifies the item. Further keys are fallbacks for locating its source.
 constexpr int KeysRole = 61;
 constexpr int HighlightRole = 62;
 inline QString parameterKey(const QString& name) { return "parameter:" + name; }
