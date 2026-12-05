@@ -234,7 +234,7 @@ class PenAngleHandleItem : public QObject, public QGraphicsItem {
 };
 class EnvelopeItem : public QGraphicsPathItem {
  public:
-  void setEnvelope(mp_edge_object* edge);
+  void setEnvelope(const MPGlyph* edge);
 };
 
 class StrokeGraphicsView : public QGraphicsView {
@@ -467,7 +467,7 @@ class PenStrokeEditor : public QWidget {
   void keyPressEvent(QKeyEvent* ev) override;
 
  private:
-  MPGlyphInfo render(const StrokeModel& model);
+  MPFontGlyphSnapshot render(const StrokeModel& model);
   void rebuildSceneItems(bool rebuildHandles);
   void clearControlHandles();
   void rebuildControlHandles();

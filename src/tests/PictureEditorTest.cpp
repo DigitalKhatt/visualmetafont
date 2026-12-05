@@ -27,9 +27,9 @@ static QGraphicsItem* point(GlyphScene* scene,int path,int knot) {
   for (auto* item:scene->items()) if (item->data(SourceLinks::KeysRole).toStringList().contains(key)) return item;
   return nullptr;
 }
-static int curves(mp_edge_object* picture) {
+static int curves(const MPGlyph* picture) {
   int count=0;
-  for (auto* object=picture ? picture->body : nullptr;object;object=object->next)
+  for (auto* object=picture ? picture->body() : nullptr;object;object=object->next)
     if (object->type==mp_fill_code || object->type==mp_stroked_code) ++count;
   return count;
 }
@@ -216,8 +216,8 @@ enddefchar;
     const auto originalPath=Glyph::getPath(glyph->getEdge());
     const auto width=glyph->getEdge()->width;
     auto info=font.getMPGlyphInfo(glyph->getEdge()->charcode);
-    require(info.controlledPictures.size()==2 && info.controlledPictureSources.size()==3,"Capture requested pictures and their source snapshots");
-    require(curves(info.controlledPictures.value("construction"))==1,"Capture construction centerline once");
+    require(info && info->controlledPictures.size()==2 && info->controlledPictureSources.size()==3,"Capture requested pictures and their source snapshots");
+    require(curves(info->picture("construction"))==1,"Capture construction centerline once");
     // The legacy helper must produce the same final geometry and metrics.
     Font reference; require(reference.loadFile(dir.filePath("test.mp")),"Load reference fixture"); QApplication::restoreOverrideCursor();
     reference.executeMetaPost(R"(def controlledImage(text name,content)=
@@ -316,7 +316,7 @@ currentpicture:=name; content; name:=currentpicture; endgroup enddef;)");
     require(constructionReference && constructionReference->isVisible() && !constructionReference->flags().testFlag(QGraphicsItem::ItemIsSelectable) &&
         constructionReference->acceptedMouseButtons()==Qt::NoButton && constructionReference->childItems().isEmpty(),
         "Reference contours remain inert while their separate source controls are available");
-    require(constructionReference->path()==Glyph::getPath(info.controlledPictures.value("construction")) &&
+    require(constructionReference->path()==Glyph::getPath(info->picture("construction")) &&
         constructionReference->transform()==QTransform::fromScale(1,-1),"Construction reference uses original source coordinates");
     clickToggle(layers,"construction",0);
     require(scene->pictureName().isEmpty() && !scene->layerVisible("construction") && !constructionReference->isVisible(),"Eye toggles only reference visibility without changing active layer");
@@ -404,7 +404,7 @@ currentpicture:=name; content; name:=currentpicture; endgroup enddef;)");
     require(glyph->source().contains("(192,8)") && editor->toPlainText().contains("draft survives picture edits"),"Captured-point drag changes its authored path and keeps pending code");
     require(Glyph::getPath(glyph->getEdge())!=originalPath,"Captured construction edit regenerates final glyph");
     require(referenceItem(scene,QString())->path()==Glyph::getPath(glyph->getEdge()),"Final reference updates after graphical source edits");
-    require(scene->pictureName()=="construction" && curves(font.getMPGlyphInfo(glyph->getEdge()->charcode).controlledPictures.value("construction"))==1,
+    require(scene->pictureName()=="construction" && curves(glyph->renderedPictures()->picture("construction"))==1,
         "Regeneration retains view and never accumulates old construction paths");
     glyph->undoStack()->undo();
     require(Glyph::getPath(glyph->getEdge())==originalPath && editor->toPlainText().contains("draft survives picture edits"),"Captured edit undo restores final output and retains draft");
@@ -448,7 +448,7 @@ currentpicture:=name; content; name:=currentpicture; endgroup enddef;)");
     for (int i=0;i<20;++i) {
       glyph->setWidth(glyph->width());
       require(Glyph::getPath(glyph->getEdge())==originalPath &&
-          curves(font.getMPGlyphInfo(glyph->getEdge()->charcode).controlledPictures.value("construction"))==1,
+          curves(glyph->renderedPictures()->picture("construction"))==1,
           "Repeated capture replaces snapshots without changing final output or adding contours");
     }
     // Changing a source dependency updates captures while their source IDs remain stable.

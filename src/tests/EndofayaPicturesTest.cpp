@@ -21,16 +21,16 @@ static QByteArray snapshot(Glyph* glyph) {
   if (!edge) throw std::runtime_error(glyph->getLog().toStdString());
   QByteArray result; QDataStream out(&result,QIODevice::WriteOnly);
   out << edge->width << edge->height << edge->depth << edge->xpart << edge->ypart;
-  out << edge->numAnchors;
-  for (int i=0;i<edge->numAnchors;++i) {
-    const auto& a=edge->anchors[i]; out << QString::fromUtf8(a.anchorName) << a.type << a.x << a.y;
+  out << int(edge->anchors().size());
+  for (const auto& a : edge->anchors()) {
+    out << QString::fromStdString(a.name) << a.type << a.x << a.y;
   }
-  for (auto* object=edge->body;object;object=object->next) {
+  for (auto* object=edge->body();object;object=object->next) {
     out << int(object->type);
     if (object->type!=mp_fill_code && object->type!=mp_stroked_code) continue;
-    const auto* fill=reinterpret_cast<mp_fill_object*>(object);
-    out << int(fill->color_model) << fill->color.a_val << fill->color.b_val << fill->color.c_val << fill->color.d_val;
-    auto* first=fill->path_p; auto* p=first;
+    const auto* fill=object;
+    out << int(fill->colorModel) << fill->color.a_val << fill->color.b_val << fill->color.c_val << fill->color.d_val;
+    auto* first=fill->path; auto* p=first;
     if (!first) continue;
     do {
       out << p->x_coord << p->y_coord << p->left_x << p->left_y << p->right_x << p->right_y;
@@ -132,7 +132,8 @@ int main(int argc,char** argv) {
       auto* edge=glyph->getEdge();
       const auto info=current.getMPGlyphInfo(edge->charcode);
       std::cout << "Aya display scale " << scale << ": final normalization " << edge->xpart << ", " << edge->ypart << '\n';
-      const auto raw=Glyph::getPath(info.controlledPictures.value("aya.first")).elementAt(0);
+      require(info && info->picture("aya.first"),"Capture the first aya picture at each scale");
+      const auto raw=Glyph::getPath(info->picture("aya.first")).elementAt(0);
       const auto final=Glyph::getPath(edge).elementAt(0);
       require(QLineF(point(view->getScene(),0,0)->scenePos(),QPointF(final.x,-final.y)).length()<1e-5,
           "Named aya controls align with the final contour after glyph normalization and horizontal scaling");

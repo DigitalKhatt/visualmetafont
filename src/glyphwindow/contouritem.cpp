@@ -17,6 +17,7 @@
 #include <QGraphicsSceneMouseEvent>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 class AnchorTextItem : public QGraphicsSimpleTextItem {
@@ -54,12 +55,12 @@ class AnchorMarkerItem : public QGraphicsPathItem {
     QGraphicsPathItem::mousePressEvent(event);
   }
 };
-QVector<mp_fill_object*> pictureContours(mp_edge_object* picture) {
-  QVector<mp_fill_object*> result;
-  for (auto* object=picture ? picture->body : nullptr;object;object=object->next) {
+QVector<const MPGraphic*> pictureContours(const MPGlyph* picture) {
+  QVector<const MPGraphic*> result;
+  for (auto* object=picture ? picture->body() : nullptr;object;object=object->next) {
     if (object->type!=mp_fill_code && object->type!=mp_stroked_code) continue;
-    auto* contour=reinterpret_cast<mp_fill_object*>(object);
-    if (contour->pre_script && QString::fromUtf8(contour->pre_script)=="begintext") continue;
+    auto* contour=object;
+    if (contour->preScript == "begintext") continue;
     result.append(contour);
   }
   return result;
@@ -165,17 +166,17 @@ void ContourItem::setGlyph(Glyph* glyph, const QString& pictureName)
   this->glyph = glyph;
   pictureName_=pictureName;
   connect(glyph->font, &Font::anchorsVisibilityChanged, this, &ContourItem::setAnchorsVisible);
-  generateedge(glyph->getEdge());
+  generateedge(glyph->renderedPictures());
 }
 void ContourItem::setPictureName(const QString& name) {
   if (pictureName_==name) return;
   pictureName_=name;
-  generateedge(glyph->getEdge(),true);
+  generateedge(glyph->renderedPictures(),true);
 }
 void ContourItem::setFinalPositions(bool enabled) {
   if (finalPositions_==enabled) return;
   finalPositions_=enabled;
-  generateedge(glyph->getEdge(),true);
+  generateedge(glyph->renderedPictures(),true);
 }
 bool ContourItem::hasEditablePaths() const {
   for (auto path:sourceBindings_) if (path>=0) return true;
@@ -285,55 +286,59 @@ void ContourItem::paint(QPainter* painter,
 
 
 }
-void ContourItem::generateedge(mp_edge_object* h, bool newelement) {
+void ContourItem::generateedge(MPFontGlyphSnapshot info, bool newelement) {
   prepareGeometryChange();
 
-  struct Binding { int path=-1; const mp_fill_object* geometry=nullptr; QTransform transform; };
+  struct Binding { int path=-1; const MPGraphic* geometry=nullptr; QTransform transform; };
   QVector<Binding> bindings;
   QMap<int,int> bindingIds;
   QTransform displayTransform=QTransform::fromScale(1,-1);
-  if (h) {
-    const auto info=glyph->font->getMPGlyphInfo(h->charcode);
+  const MPGlyph* h = nullptr;
+  if (info) {
     pictureNames_.clear();
     for (const auto& name:glyph->pictureNames)
-      if (info.controlledPictures.contains(name) && !pictureNames_.contains(name)) pictureNames_.append(name);
-    for (const auto& name:info.controlledPictures.keys())
+      if (info->controlledPictures.contains(name.toStdString()) && !pictureNames_.contains(name)) pictureNames_.append(name);
+    for (const auto& [key, picture] : info->controlledPictures) {
+      const auto name = QString::fromStdString(key);
       if (!pictureNames_.contains(name)) pictureNames_.append(name);
-    const auto* finalPicture=h;
+    }
+    const auto& finalPicture = info->currentPicture;
     double scale=1;
     for (const auto& axis:glyph->font->project.internalParameters()) if (axis.metaPostIndex==100) {
       const auto value=axis.metaPostValue(glyph->axis(axis.key));
       if (value!=0) scale=value/100;
     }
-    const QTransform finalTransform(scale,0,0,1,finalPicture->xpart,finalPicture->ypart);
-    if (!pictureName_.isEmpty() && !info.controlledPictures.contains(pictureName_)) {
+    const QTransform finalTransform(scale,0,0,1,finalPicture.xpart,finalPicture.ypart);
+    h = info->picture(pictureName_.toStdString());
+    if (!h) {
       pictureName_.clear(); newelement=true;
+      h = &finalPicture;
     }
     // Named pictures are captured before endchar applies the glyph
     // origin and scale. Keep their outlines and controls in that same final
     // frame when final-position editing is enabled.
     if (finalPositions_ && !pictureName_.isEmpty())
       displayTransform=finalTransform * displayTransform;
-    if (!pictureName_.isEmpty()) h=info.controlledPictures.value(pictureName_);
     auto rendered=pictureContours(h);
     // Legacy final-glyph editing keeps its existing association. Captured
     // pictures use explicit source ownership and verified evaluated geometry.
     if (glyph->pictureNames.isEmpty() && pictureName_.isEmpty()) {
       for (int i=0;i<rendered.size();++i) bindingIds[i]=i;
     } else {
-      struct Candidate { int path; const mp_fill_object* geometry; QString picture; int ordinal; };
+      struct Candidate { int path; const MPGraphic* geometry; QString picture; int ordinal; };
       QVector<Candidate> candidates;
-      for (auto snapshot=info.controlledPictureSources.cbegin();snapshot!=info.controlledPictureSources.cend();++snapshot) {
+      for (const auto& [key, source] : info->controlledPictureSources) {
+        const auto name = QString::fromStdString(key);
         QVector<int> ids;
         for (auto i=glyph->controlledPaths.cbegin();i!=glyph->controlledPaths.cend();++i) {
           const auto definition=glyph->controlledPathNames.value(i.key());
           const auto owner=definition.pictureName=="currentpicture" ? QString() : definition.pictureName;
-          if (owner==snapshot.key() && (definition.commandName=="fill" || definition.commandName=="fillc" || definition.commandName=="draw")) ids.append(i.key());
+          if (owner==name && (definition.commandName=="fill" || definition.commandName=="fillc" || definition.commandName=="draw")) ids.append(i.key());
         }
-        const auto curves=pictureContours(snapshot.value());
+        const auto curves=pictureContours(&source);
         if (curves.size()!=ids.size()) continue;
         for (int i=0;i<ids.size();++i)
-          if (sourcePointIds(glyph,ids[i]).size()==knotCount(curves[i]->path_p)) candidates.append({ids[i],curves[i],snapshot.key(),i});
+          if (sourcePointIds(glyph,ids[i]).size()==knotCount(curves[i]->path)) candidates.append({ids[i],curves[i],name,i});
       }
       for (int i=0;i<rendered.size();++i) {
         Binding binding;
@@ -345,7 +350,7 @@ void ContourItem::generateedge(mp_edge_object* h, bool newelement) {
           // final contour came from that picture.
           if (pictureName_.isEmpty() && (!candidate.picture.isEmpty() || candidate.ordinal!=i)) continue;
           const auto transform=pictureName_.isEmpty() ? finalTransform : QTransform();
-          if (!sameCurve(candidate.geometry->path_p,rendered[i]->path_p,transform)) continue;
+          if (!sameCurve(candidate.geometry->path,rendered[i]->path,transform)) continue;
           if (binding.path>=0 && binding.path!=candidate.path) { ambiguous=true; break; }
           binding={candidate.path,candidate.geometry,transform};
         }
@@ -372,9 +377,8 @@ void ContourItem::generateedge(mp_edge_object* h, bool newelement) {
     anchorLabels = new QGraphicsPathItem(this);
     anchorLabels->setZValue(10);
     QSet<QString> anchorNames;
-    for (int i = 0; i < h->numAnchors; ++i) {
-      const auto& anchor = h->anchors[i];
-      const auto name = QString::fromUtf8(anchor.anchorName);
+    for (const auto& anchor : h->anchors()) {
+      const auto name = QString::fromStdString(anchor.name);
       anchorNames.insert(name);
       const QPointF point(anchor.x, anchor.y);
       auto* text = new AnchorTextItem(anchorLabels);
@@ -445,12 +449,6 @@ void ContourItem::generateedge(mp_edge_object* h, bool newelement) {
     int childnb = 0;
 
 
-    QPointF translate;
-    auto edge = glyph->getEdge();
-    if (edge != nullptr) {
-      translate = QPointF(edge->xpart, edge->ypart);
-    }
-
     const auto anchorParameters = glyph->anchorParameterNames();
     for (auto& [name, param] : glyph->params) {
       if (pictureName_.isEmpty() && !param.isInControllePath && param.value.type() == QVariant::PointF) {
@@ -469,7 +467,7 @@ void ContourItem::generateedge(mp_edge_object* h, bool newelement) {
 
     int numsubpath = 0;
 
-    mp_graphic_object* body = h->body;
+    const MPGraphic* body = h->body();
     QPainterPath localpath;
 
     if (body) {
@@ -479,17 +477,17 @@ void ContourItem::generateedge(mp_edge_object* h, bool newelement) {
         {
         case mp_stroked_code:
         case mp_fill_code: {
-          mp_fill_object* fill = (mp_fill_object*)body;
-          QString prescript = fill->pre_script;
+          const MPGraphic* fill = body;
+          QString prescript = QString::fromStdString(fill->preScript);
 
           if (prescript == "begintext") {
-            if (anchorNames.contains(QString::fromUtf8(fill->post_script))) break;
+            if (anchorNames.contains(QString::fromStdString(fill->postScript))) break;
             QGraphicsSimpleTextItem* textitem = new QGraphicsSimpleTextItem(labels);
             textitem->setFlags(QGraphicsItem::ItemIgnoresTransformations);
-            auto tx = fill->path_p->x_coord;
-            auto ty = fill->path_p->y_coord;
+            auto tx = fill->path->x_coord;
+            auto ty = fill->path->y_coord;
             textitem->setPos(tx, ty);
-            textitem->setText(fill->post_script);
+            textitem->setText(QString::fromStdString(fill->postScript));
             QGraphicsEllipseItem* dot = new   QGraphicsEllipseItem(labels);
             dot->setRect(tx - 5, ty - 5, 10, 10);
           }
@@ -516,12 +514,13 @@ void ContourItem::generateedge(mp_edge_object* h, bool newelement) {
     setOutlineVisible(outlineVisible_);
     setAnchorsVisible(glyph->font->anchorsVisible());
     layoutAnchorLabels();
+    pictureSnapshot_ = std::move(info);
   }
 
 
 }
-QPainterPath ContourItem::mp_dump_solved_path(mp_fill_object* fill, int numsubpath, bool newelement,
-    int sourcePath,const mp_fill_object* sourceGeometry,const QTransform& sourceTransform) {
+QPainterPath ContourItem::mp_dump_solved_path(const MPGraphic* fill, int numsubpath, bool newelement,
+    int sourcePath,const MPGraphic* sourceGeometry,const QTransform& sourceTransform) {
   mp_gr_knot p, q;
   QPainterPath path;
 
@@ -537,7 +536,7 @@ QPainterPath ContourItem::mp_dump_solved_path(mp_fill_object* fill, int numsubpa
 
   std::vector<Variable> customLinks;
 
-  QString post_script = fill->post_script;
+  QString post_script = QString::fromStdString(fill->postScript);
   if (!post_script.isEmpty()) {
     auto split = post_script.split(';', Qt::SkipEmptyParts);
     for (auto value : split) {
@@ -550,7 +549,7 @@ QPainterPath ContourItem::mp_dump_solved_path(mp_fill_object* fill, int numsubpa
 
   CurrentPoint currentPoint{};
 
-  auto h = fill->path_p;
+  auto h = fill->path;
 
   if (h == nullptr) return path;
 
@@ -558,7 +557,7 @@ QPainterPath ContourItem::mp_dump_solved_path(mp_fill_object* fill, int numsubpa
   int numstaticpoint = 0;
   int laststaticpoint = 0;
   const auto ids=sourcePointIds(glyph,sourcePath);
-  auto* sourceKnot=sourceGeometry ? sourceGeometry->path_p : nullptr;
+  auto* sourceKnot=sourceGeometry ? sourceGeometry->path : nullptr;
 
   path.moveTo(h->x_coord, h->y_coord);
   p = h;

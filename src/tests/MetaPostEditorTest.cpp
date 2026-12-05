@@ -221,10 +221,10 @@ enddefchar;
   auto* composite = font.glyphperName.value("proof.composite");
   require(base && composite, "find proof glyphs");
   QString error;
-  auto* sample = font.previewGlyph(base, base->name(), base->source(), {{"lefttatweel", 1}}, &error);
-  require(sample && Glyph::getPath(sample).boundingRect().width() == 125, "apply the requested sample coordinate");
+  auto sample = font.previewGlyph(base, base->name(), base->source(), {{"lefttatweel", 1}}, &error);
+  require(sample && Glyph::getPath(sample.get()).boundingRect().width() == 125, "apply the requested sample coordinate");
   sample = font.previewGlyph(composite, composite->name(), composite->source(), {}, &error);
-  require(sample && Glyph::getPath(sample).boundingRect().width() == 100,
+  require(sample && Glyph::getPath(sample.get()).boundingRect().width() == 100,
           "initialize nested component pictures in source order at the mapped project defaults");
 }
 
@@ -236,6 +236,7 @@ static void editAndProof() {
 %%beginverbatim
 pair editRange;
 editRange := (-1.5,1.5);
+glyphParamRange[0] := editRange shifted (0,lefttatweel);
 save params;
 params0 := max(xpart editRange,min(ypart editRange,lefttatweel));
 %%endverbatim
@@ -260,18 +261,24 @@ enddefchar;
   const auto outline = glyph->getPath();
   auto* stack = glyph->undoStack();
   const auto axis = font.project.internalParameters().first();
-  require(glyph->parameterRange(axis) == qMakePair(-1.5, 1.5), "slider uses this glyph's evaluated clamp");
+  require(glyph->parameterRange(axis) == qMakePair(-1.5, 1.5), "Slider reads the shipped bounds");
+  glyph->setProperty(axis.key.toUtf8(), QVariant::fromValue(Glyph::AxisType{0.5}));
+  require(glyph->parameterRange(axis) == qMakePair(-1.5, 1.5), "Slider uses the neutral glyph limits at other coordinates");
+  glyph->setProperty(axis.key.toUtf8(), QVariant::fromValue(Glyph::AxisType{axis.defaultValue}));
+  const auto right = font.project.internalParameters().at(1);
+  require(glyph->parameterRange(right) == qMakePair(right.defaultValue, right.defaultValue),
+          "A glyph that declares only left tatweel locks right tatweel");
   auto* compare = window->findChild<QCheckBox*>("compareGlyphVariations");
   auto* proofDock = window->findChild<QDockWidget*>("Path");
   proofDock->setFloating(true); proofDock->resize(720, 240); proofDock->show();
   compare->setChecked(true);
   proofDock->grab();
   QString error;
-  auto* narrow = font.previewGlyph(glyph, glyph->name(), original, {{axis.key,-1.5}}, &error);
-  require(narrow, "narrow proof");
-  const auto narrowOutline = Glyph::getPath(narrow);
-  auto* wide = font.previewGlyph(glyph, glyph->name(), original, {{axis.key,1.5}}, &error);
-  require(wide && narrowOutline != Glyph::getPath(wide) && glyph->getPath() == outline &&
+  auto narrow = font.previewGlyph(glyph, glyph->name(), original, {{axis.key,-1.5}}, &error);
+  require(bool(narrow), "narrow proof");
+  const auto narrowOutline = Glyph::getPath(narrow.get());
+  auto wide = font.previewGlyph(glyph, glyph->name(), original, {{axis.key,1.5}}, &error);
+  require(wide && narrowOutline == Glyph::getPath(narrow.get()) && narrowOutline != Glyph::getPath(wide.get()) && glyph->getPath() == outline &&
           glyph->axis(axis.key) == 0 && !font.hasSourceChanges() && stack->count() == 0,
           "proofing preserves the drawing, axes, saved state and undo");
   compare->setChecked(false);

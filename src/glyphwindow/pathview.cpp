@@ -52,8 +52,8 @@ void PathView::refreshSamples() {
     for (double value : {range.first, axis.defaultValue, range.second}) {
       Sample sample;
       sample.label = QString("%1  %2").arg(labels[samples_.size()]).arg(value);
-      if (auto* edge = glyph->font->previewGlyph(glyph, glyph->name(), glyph->source(), {{axis.key, value}}, &sample.error))
-        sample.picture = Glyph::getPicture(edge);
+      if (auto edge = glyph->font->previewGlyph(glyph, glyph->name(), glyph->source(), {{axis.key, value}}, &sample.error))
+        sample.picture = Glyph::getPicture(edge.get());
       samples_.append(sample);
     }
     break;

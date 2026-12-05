@@ -67,7 +67,7 @@ Glyph::Param& Glyph::Param::operator=(Glyph::Param&& a) {
 
 Glyph::Glyph(Font* parent, bool publishName) : QObject(parent), font(parent), isDirty(true),
     publishName_(publishName), m_unicode(-1), m_charcode(-1), m_width(0), m_height(0),
-    m_depth(0), edge(nullptr), isSetSource(true), m_undoStack(new QUndoStack(this)) {
+    m_depth(0), isSetSource(true), m_undoStack(new QUndoStack(this)) {
   for (const auto& axis : font->project.internalParameters()) axisNames.push_back(axis.key);
   for (const auto& axis : font->project.internalParameters()) {
     QObject::setProperty(axis.key.toUtf8(), QVariant::fromValue(AxisType{axis.defaultValue}));
@@ -153,13 +153,13 @@ QString Glyph::beginMacroName() {
 
 void Glyph::setSource(QString source, bool structureChanged) {
   isSetSource = true;
+  neutralPicture_.reset();
   const bool previouslyBlocked = blockSignals(true);
   isDirty = true;
 
   params.clear();
   dependents.clear();
   pictureNames.clear();
-  parameterRanges_.clear();
 
   QList<QByteArray>
       dynamicProperties = dynamicPropertyNames();
@@ -188,7 +188,7 @@ void Glyph::setSource(QString source, bool structureChanged) {
 
   driver.parse_string(source.toStdString(), name().toStdString());
 
-  edge = NULL;
+  pictures_ = {};
   isDirty = true;
 
   m_source = this->source();
@@ -203,7 +203,7 @@ void Glyph::setSource(QString source, bool structureChanged) {
 }
 QString Glyph::source() {
   if (isDirty) {
-    edge = NULL;
+    pictures_ = {};
     QString source;
 
     source = QString("%1(%2,%3,%4,%5,%6);\n").arg(beginMacroName()).arg(name()).arg(unicode()).arg(width()).arg(height()).arg(depth());
@@ -403,9 +403,7 @@ void Glyph::setUnicode(int unicode) {
     m_unicode = unicode;
     m_charcode = unicode;
     isDirty = true;
-    if (edge) {
-      edge->charcode = charcode();
-    }
+    pictures_ = {};
     emit valueChanged("unicode");
   }
 }
@@ -518,6 +516,7 @@ void Glyph::parseComponents(QString componentSource) {
 void Glyph::parsePaths(QString pathsSource) {
 }
 void Glyph::componentChanged(QString name, bool structureChanged) {
+  neutralPicture_.reset();
   emit valueChanged("component", false);
 }
 
@@ -674,9 +673,9 @@ QString Glyph::getInfo() {
   return log;
 }
 
-mp_edge_object* Glyph::getEdge() {
-  if (edge && !isDirty)
-    return edge;
+const MPGlyph* Glyph::getEdge() {
+  if (pictures_ && !isDirty)
+    return &pictures_->currentPicture;
 
   QString paramsString;
 
@@ -705,17 +704,10 @@ mp_edge_object* Glyph::getEdge() {
 
   const bool scaled = std::any_of(font->project.internalParameters().begin(), font->project.internalParameters().end(),
       [&](const auto& a) { return a.metaPostIndex == 100 && a.metaPostValue(axis(a.key)) != 0; });
-  edge = font->getEdge(scaled ? 983040 : charcode());
-
-  if (edge == nullptr) {
-    return edge;
-  }
-  readParameterRanges();
-
-  QPointF translate;
-  if (edge != nullptr) {
-    translate = QPointF(edge->xpart, edge->ypart);
-  }
+  pictures_ = font->getMPGlyphInfo(scaled ? 983040 : charcode());
+  if (!pictures_) return nullptr;
+  const auto* edge = &pictures_->currentPicture;
+  const QPointF translate(edge->xpart, edge->ypart);
 
   for (auto& [name, param] : params) {
     if (!param.isInControllePath) {
@@ -733,36 +725,24 @@ mp_edge_object* Glyph::getEdge() {
   return edge;
 }
 
-void Glyph::readParameterRanges() {
-  parameterRanges_.clear();
-  if (!m_verbatim.contains("max") && !m_body.contains("max")) return;
-  // Read the actual evaluated bounds of an authored clamp. Pair names and
-  // literal limits are local to the definition and may differ between glyphs.
-  static const QRegularExpression clamp(QStringLiteral(
-      R"(\bparams\s*([0-9]+)\s*:=\s*max\s*\(\s*(?:xpart\s+([A-Za-z][\w.]*)|([-+\d.]+))\s*,\s*min\s*\(\s*(?:ypart\s+([A-Za-z][\w.]*)|([-+\d.]+))\s*,\s*([\w.]+)\s*\)\s*\))"));
-  auto code = m_verbatim + "\n" + m_body;
-  code.remove(QRegularExpression("%[^\n]*"));
-  auto matches = clamp.globalMatch(code);
-  while (matches.hasNext()) {
-    const auto m = matches.next();
-    const int slot = m.captured(1).toInt();
-    for (const auto& axis : font->project.internalParameters()) {
-      if (axis.metaPostIndex != slot || (m.captured(6) != axis.key && m.captured(6) != "params" + QString::number(slot))) continue;
-      QPointF lo, hi;
-      bool okLo = false, okHi = false;
-      double low = m.captured(3).toDouble(&okLo), high = m.captured(5).toDouble(&okHi);
-      if (!m.captured(2).isEmpty() && (okLo = font->getPairVariable(m.captured(2), lo))) low = lo.x();
-      if (!m.captured(4).isEmpty() && (okHi = font->getPairVariable(m.captured(4), hi))) high = hi.y();
-      if (okLo && okHi && std::isfinite(low) && std::isfinite(high) && low <= high)
-        parameterRanges_.insert(slot, QPointF(low, high));
-    }
-  }
-}
-
 QPair<double, double> Glyph::parameterRange(const ProjectParameter& axis) {
-  getEdge();
-  if (parameterRanges_.contains(axis.metaPostIndex)) {
-    const auto range = parameterRanges_.value(axis.metaPostIndex);
+  if (!getEdge()) return {axis.minimum, axis.maximum};
+  const auto& parameters = font->project.internalParameters();
+  const bool neutral = std::all_of(parameters.begin(), parameters.end(), [&](const auto& p) {
+    return p.metaPostValue(this->axis(p.key)) == 0;
+  });
+  if (neutral) {
+    neutralPicture_ = MPGlyphPtr(pictures_, &pictures_->currentPicture);
+    neutralSource_ = m_source;
+  } else if (!neutralPicture_ || neutralSource_ != m_source) {
+    QMap<QString, double> defaults;
+    for (const auto& p : parameters) defaults.insert(p.key, p.defaultValue);
+    QString error;
+    neutralPicture_ = font->previewGlyph(this, name(), m_source, defaults, &error);
+    neutralSource_ = m_source;
+  }
+  if (!neutralPicture_) return {axis.minimum, axis.maximum};
+  if (const auto range = neutralPicture_->range(axis.metaPostIndex)) {
     auto designValue = [&](double v) {
       if (v == 0) return axis.defaultValue;
       if (axis.metaPostMapping == "absolute") return v;
@@ -770,15 +750,18 @@ QPair<double, double> Glyph::parameterRange(const ProjectParameter& axis) {
         return axis.defaultValue + v * (v < 0 ? axis.defaultValue - axis.minimum : axis.maximum - axis.defaultValue);
       return axis.defaultValue + v;
     };
-    const double low = qMax(axis.minimum, designValue(range.x()));
-    const double high = qMin(axis.maximum, designValue(range.y()));
+    const double low = qMax(axis.minimum, designValue(range->minimum));
+    const double high = qMin(axis.maximum, designValue(range->maximum));
     if (low <= axis.defaultValue && axis.defaultValue <= high) return {low, high};
   }
+  // Declaring only one tatweel side locks the other side in expandableGlyphs.
+  if ((axis.metaPostIndex == 0 || axis.metaPostIndex == 1) && neutralPicture_->range(1 - axis.metaPostIndex))
+    return {axis.defaultValue, axis.defaultValue};
   return {axis.minimum, axis.maximum};
 }
 
 Glyph::ComputedValues Glyph::getComputedValues() {
-  mp_edge_object* mp_edge = getEdge();
+  const MPGlyph* mp_edge = getEdge();
   ComputedValues values;
 
   if (mp_edge) {
@@ -819,17 +802,17 @@ void Glyph::setPropertyWithUndo(const QString& name, const QVariant& value) {
   ChangeGlyphPropertyCommand* command = new ChangeGlyphPropertyCommand(this, name, value);
   m_undoStack->push(command);
 }
-QPainterPath Glyph::getPathFromEdge(mp_edge_object* h) {
+QPainterPath Glyph::getPathFromEdge(const MPGlyph* h) {
   QPainterPath localpath;
 
   if (h) {
-    mp_graphic_object* body = h->body;
+    const MPGraphic* body = h->body();
 
     if (body) {
       do {
         switch (body->type) {
           case mp_fill_code: {
-            QPainterPath subpath = mp_dump_solved_path(((mp_fill_object*)body)->path_p);
+            QPainterPath subpath = mp_dump_solved_path(body->path);
             localpath.addPath(subpath);
 
             break;
@@ -862,30 +845,26 @@ QPainterPath Glyph::getPath() {
 QPicture Glyph::getPicture() {
   return getPicture(getEdge());
 }
-QPainterPath Glyph::getPath(mp_edge_object* h) {
+QPainterPath Glyph::pathFromBody(const MPGraphic* body) {
   QPainterPath localpath;
 
   localpath.setFillRule(Qt::WindingFill);
 
-  if (h) {
-    mp_graphic_object* body = h->body;
+  if (body) {
+    do {
+      switch (body->type) {
+        case mp_stroked_code:
+        case mp_fill_code: {
+          QPainterPath subpath = mp_dump_solved_path(body->path);
+          localpath.addPath(subpath);
 
-    if (body) {
-      do {
-        switch (body->type) {
-          case mp_stroked_code:
-          case mp_fill_code: {
-            QPainterPath subpath = mp_dump_solved_path(((mp_fill_object*)body)->path_p);
-            localpath.addPath(subpath);
-
-            break;
-          }
-          default:
-            break;
+          break;
         }
+        default:
+          break;
+      }
 
-      } while (body = body->next);
-    }
+    } while (body = body->next);
   }
 
   return localpath;
@@ -936,58 +915,34 @@ static QColor adaptColorForDarkTheme(const QColor& c) {
 
   return out;
 }
-QPicture Glyph::getPicture(mp_edge_object* h) {
+QPicture Glyph::pictureFromBody(const MPGraphic* body) {
   QPicture pic;
   QPainter painter;
 
   painter.begin(&pic);
 
-  if (h) {
-    mp_graphic_object* body = h->body;
+  if (body) {
+    QPainterPath foregroudpath;
+    foregroudpath.setFillRule(Qt::FillRule::WindingFill);
 
-    if (body) {
-      QPainterPath foregroudpath;
-      foregroudpath.setFillRule(Qt::FillRule::WindingFill);
-
-      do {
-        switch (body->type) {
-          case mp_stroked_code:
-          case mp_fill_code: {
-            auto fillobject = (mp_fill_object*)body;
-            /*auto done = false;
-            if (fillobject->pre_script && strcmp(fillobject->pre_script, "begincomponent") == 0) {
-              auto comp = QString(fillobject->post_script).split(",");
-              QString name = comp[0];
-              GlyphVis& compGlyph = m_otLayout->glyphs[name];
-              if (!compGlyph.isColored()) {
-                auto initPosX = comp[1].toDouble() + matrix.xpart;
-                auto initPosY = comp[2].toDouble() + matrix.ypart;
-                painter.save();
-                painter.translate(initPosX, initPosY);
-                painter.fillPath(compGlyph.path, QColor(Qt::black));
-                painter.restore();
-                body = body->next;
-                while (body->type != mp_stroked_code || ((mp_stroked_object*)body)->pre_script == nullptr || strcmp(((mp_stroked_object*)body)->pre_script, "endcomponent")) body = body->next;
-                done = true;
-              }
-
-            }
-            if (!done) {*/
-            QPainterPath subpath = mp_dump_solved_path(fillobject->path_p);
-            if (fillobject->color_model == mp_rgb_model) {
-              auto color = QColor(fillobject->color.a_val * 255, fillobject->color.b_val * 255, fillobject->color.c_val * 255);
-              // color= adaptColorForDarkTheme(color);
-              painter.fillPath(subpath, color);
-            } else if (fillobject->color_model == mp_no_model) {
-              foregroudpath.addPath(subpath);
-            }
-            //}
+    do {
+      switch (body->type) {
+        case mp_stroked_code:
+        case mp_fill_code: {
+          auto fillobject = body;
+          QPainterPath subpath = mp_dump_solved_path(fillobject->path);
+          if (fillobject->colorModel == mp_rgb_model) {
+            auto color = QColor(fillobject->color.a_val * 255, fillobject->color.b_val * 255, fillobject->color.c_val * 255);
+            // color= adaptColorForDarkTheme(color);
+            painter.fillPath(subpath, color);
+          } else if (fillobject->colorModel == mp_no_model) {
+            foregroudpath.addPath(subpath);
           }
         }
-      } while (body = body->next);
+      }
+    } while (body = body->next);
 
-      painter.fillPath(foregroudpath, QColor(Qt::black));
-    }
+    painter.fillPath(foregroudpath, QColor(Qt::black));
   }
 
   painter.end();

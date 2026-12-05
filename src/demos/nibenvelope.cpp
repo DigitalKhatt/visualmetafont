@@ -21,13 +21,13 @@ static QPainterPath mp_dump_solved_path(mp_gr_knot h, std::vector<nibenvelope::C
 
   return path;
 }
-static QPainterPath getPath(mp_edge_object* h, std::vector<std::vector<nibenvelope::CubicSegment>>& cubicSegments) {
+static QPainterPath getPath(const MPGlyph* h, std::vector<std::vector<nibenvelope::CubicSegment>>& cubicSegments) {
   QPainterPath localpath;
 
   // localpath.setFillRule(Qt::WindingFill);
 
   if (h) {
-    mp_graphic_object* body = h->body;
+    const MPGraphic* body = h->body();
 
     if (body) {
       do {
@@ -35,7 +35,7 @@ static QPainterPath getPath(mp_edge_object* h, std::vector<std::vector<nibenvelo
           case mp_stroked_code:
           case mp_fill_code: {
             cubicSegments.push_back({});
-            QPainterPath subpath = mp_dump_solved_path(((mp_fill_object*)body)->path_p, cubicSegments.back());
+            QPainterPath subpath = mp_dump_solved_path(body->path, cubicSegments.back());
             localpath.addPath(subpath);
 
             break;
@@ -181,16 +181,14 @@ void PenStrokeEditor::rebuild(bool rebuildHandles) {
 
   m_envelopeItem->setPos(0, 0);
 
-  m_envelopeItem->setEnvelope(glyphInfo.currentPicture);
+  m_envelopeItem->setEnvelope(glyphInfo ? &glyphInfo->currentPicture : nullptr);
 
   QPainterPath trajectoryPath;
   m_segments = {};
 
-  auto it = glyphInfo.controlledPictures.find("trajectoryPic");
-
-  if (it != glyphInfo.controlledPictures.end()) {
+  if (const auto* trajectory = glyphInfo ? glyphInfo->picture("trajectoryPic") : nullptr) {
     std::vector<std::vector<nibenvelope::CubicSegment>> cubicSegments;
-    trajectoryPath = getPath(it.value(), cubicSegments);
+    trajectoryPath = getPath(trajectory, cubicSegments);
     if (cubicSegments.size() > 0) {
       m_segments = cubicSegments[0];
     }
@@ -221,7 +219,7 @@ void PenStrokeEditor::rebuild(bool rebuildHandles) {
   }
 }
 
-void EnvelopeItem::setEnvelope(mp_edge_object* edge) {
+void EnvelopeItem::setEnvelope(const MPGlyph* edge) {
   std::vector<std::vector<nibenvelope::CubicSegment>> cubicSegments;
   auto originalPath = getPath(edge, cubicSegments);
   setPath(originalPath);
@@ -295,9 +293,7 @@ static QString painterPathToMetaPost(const QPainterPath& path) {
 
   return mp;
 }
-MPGlyphInfo PenStrokeEditor::render(const StrokeModel& model) {
-  MPGlyphInfo glyphInfo;
-
+MPFontGlyphSnapshot PenStrokeEditor::render(const StrokeModel& model) {
   QString source;
 
   source = "beginchar(alternatechar,983040,0,-1,-1);\n";
@@ -370,9 +366,7 @@ MPGlyphInfo PenStrokeEditor::render(const StrokeModel& model) {
     m_font->pictureNames.clear();
   }
 
-  glyphInfo = m_font->getMPGlyphInfo(983040);
-
-  return glyphInfo;
+  return m_font->getMPGlyphInfo(983040);
 }
 void PenStrokeEditor::addKnotAt(QPointF scenePos) {
   int insertIndex = m_model.knots.size();

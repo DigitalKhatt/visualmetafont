@@ -71,7 +71,7 @@ static void filltoHTML5Path(mp_gr_knot h, QByteArray& pathData)
 
 
 }
-static void edgetoHTML5Path(mp_graphic_object* body, QByteArray& pathsArray) {
+static void edgetoHTML5Path(const MPGraphic* body, QByteArray& pathsArray) {
 
   int nbPaths = 0;
 
@@ -87,9 +87,9 @@ static void edgetoHTML5Path(mp_graphic_object* body, QByteArray& pathsArray) {
 
         QJsonObject pathObject;
 
-        auto fillobject = (mp_fill_object*)body;        
+        auto fillobject = body;
 
-        filltoHTML5Path(fillobject->path_p, data);       
+        filltoHTML5Path(fillobject->path, data);
 
         break;
       }
@@ -122,7 +122,7 @@ static void generateBinaryGlyphs(OtLayout& layout, QByteArray& data) {
 
     QByteArray defaultArray;
 
-    edgetoHTML5Path(glyph.copiedPath, defaultArray);
+    edgetoHTML5Path(glyph.mpPath(), defaultArray);
 
     glyphData.append(defaultArray);    
 
@@ -148,7 +148,7 @@ static void generateBinaryGlyphs(OtLayout& layout, QByteArray& data) {
 
         QByteArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphData.append(pathArray);
         
       }
@@ -163,7 +163,7 @@ static void generateBinaryGlyphs(OtLayout& layout, QByteArray& data) {
 
         QByteArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphData.append(pathArray);
       }
 
@@ -177,7 +177,7 @@ static void generateBinaryGlyphs(OtLayout& layout, QByteArray& data) {
 
         QByteArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphData.append(pathArray);
       }
 
@@ -191,7 +191,7 @@ static void generateBinaryGlyphs(OtLayout& layout, QByteArray& data) {
 
         QByteArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphData.append(pathArray);
       }
 
@@ -215,7 +215,7 @@ static void generateBinaryGlyphs(OtLayout& layout, QByteArray& data) {
       auto alternate = glyph.getAlternate(parameters);
 
       QByteArray pathArray;
-      edgetoHTML5Path(alternate->copiedPath, pathArray);
+      edgetoHTML5Path(alternate->mpPath(), pathArray);
       glyphData.append(pathArray);
     }
 
@@ -225,7 +225,7 @@ static void generateBinaryGlyphs(OtLayout& layout, QByteArray& data) {
       auto alternate = glyph.getAlternate(parameters);
 
       QByteArray pathArray;
-      edgetoHTML5Path(alternate->copiedPath, pathArray);
+      edgetoHTML5Path(alternate->mpPath(), pathArray);
       glyphData.append(pathArray);
     }
 

@@ -147,7 +147,7 @@ indirectpoint := z.p;
         auto* realGlyph = actual.glyphperName.value(name);
         require(realGlyph && realGlyph->getEdge(), "Render real basmala glyph");
         const auto unchangedSource = realGlyph->source();
-        const auto expectedLabels = realGlyph->getEdge()->numAnchors;
+        const auto expectedLabels = realGlyph->getEdge()->anchors().size();
         std::unique_ptr<GlyphWindow> window(new GlyphWindow(realGlyph));
         window->resize(1400, 950); window->show();
         auto* realView = window->findChild<GlyphView*>();

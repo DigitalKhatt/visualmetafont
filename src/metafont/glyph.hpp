@@ -22,9 +22,8 @@
 #include <unordered_set>
 #include "qpicture.h"
 
-class Font;
+#include "font.hpp"
 struct ProjectParameter;
-struct mp_edge_object;
 typedef struct mp_gr_knot_data* mp_gr_knot;
 typedef struct MP_instance* MP;
 
@@ -237,7 +236,8 @@ class Glyph : public QObject {
   void setParameter(QString name, MFExpr* exp, bool isEquation, bool isInControllePath);
   void parsePaths(QString pathsSource);
 
-  mp_edge_object* getEdge();
+  const MPGlyph* getEdge();
+  MPFontGlyphSnapshot renderedPictures() { return getEdge() ? pictures_ : nullptr; }
   QUndoStack* undoStack() const;
 
   std::map<QString, Param> params;
@@ -271,11 +271,13 @@ class Glyph : public QObject {
   QPainterPath getPath();
   QPicture getPicture();
 
-  static QPicture getPicture(mp_edge_object* h);
+  static QPicture getPicture(const MPGlyph* h) { return pictureFromBody(h ? h->body() : nullptr); }
+  static QPicture pictureFromBody(const MPGraphic* body);
 
   static QPainterPath mp_dump_solved_path(mp_gr_knot h);
 
-  static QPainterPath getPath(mp_edge_object* h);
+  static QPainterPath getPath(const MPGlyph* h) { return pathFromBody(h ? h->body() : nullptr); }
+  static QPainterPath pathFromBody(const MPGraphic* body);
  signals:
   void valueChanged(QString name, bool structureChanged = false);
 
@@ -289,9 +291,7 @@ class Glyph : public QObject {
   Glyph(Font* parent, bool publishName);
   bool publishName_;
   void clearControlledPaths();
-  void readParameterRanges();
-  QMap<int, QPointF> parameterRanges_;
-  QPainterPath getPathFromEdge(mp_edge_object* h);
+  QPainterPath getPathFromEdge(const MPGlyph* h);
   // QPainterPath mp_dump_solved_path(mp_gr_knot h);
 
   QString m_source;
@@ -304,7 +304,9 @@ class Glyph : public QObject {
   QString m_body;
   QString m_verbatim;
   Glyph::ImageInfo m_image;
-  mp_edge_object* edge;
+  MPFontGlyphSnapshot pictures_;
+  MPGlyphPtr neutralPicture_;
+  QString neutralSource_;
 
   bool isSetSource;
   QUndoStack* m_undoStack;

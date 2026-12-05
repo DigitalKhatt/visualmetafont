@@ -180,8 +180,7 @@ void GlyphScene::setFinalPositions(bool enabled) {
 }
 void GlyphScene::refreshReferences() {
   if (!m_glyph || !contour) return;
-  auto* edge=m_glyph->getEdge();
-  const auto info=edge ? m_glyph->font->getMPGlyphInfo(edge->charcode) : MPGlyphInfo{};
+  const auto info=m_glyph->renderedPictures();
   auto names=pictureNames(); names.prepend(QString());
   for (auto it=layerContours_.begin();it!=layerContours_.end();) {
     if (!names.contains(it.key())) {
@@ -220,13 +219,13 @@ void GlyphScene::refreshReferences() {
     if (!visible) continue;
     // These are read-only copies of evaluated curves, with no source handles.
     // Both active and reference pictures keep their existing coordinate frame.
-    auto* picture=name.isEmpty() ? edge : info.controlledPictures.value(name);
+    const auto* picture=info ? info->picture(name.toStdString()) : nullptr;
     QPainterPath path; path.setFillRule(Qt::WindingFill);
-    for (auto* body=picture ? picture->body : nullptr;body;body=body->next) {
+    for (auto* body=picture ? picture->body() : nullptr;body;body=body->next) {
       if (body->type!=mp_fill_code && body->type!=mp_stroked_code) continue;
-      auto* fill=reinterpret_cast<mp_fill_object*>(body);
-      if (QString::fromUtf8(fill->pre_script)=="begintext") continue;
-      path.addPath(Glyph::mp_dump_solved_path(fill->path_p));
+      auto* fill=body;
+      if (QString::fromStdString(fill->preScript)=="begintext") continue;
+      path.addPath(Glyph::mp_dump_solved_path(fill->path));
     }
     item->setPath(path);
     const QColor color=name.isEmpty() ? QColor(100,105,115) : QColor(45,125,185);
@@ -414,8 +413,8 @@ void GlyphScene::glyphValueChanged(QString name, bool structureChanged) {
     loadImage(imageInfo);
   }
 
-  auto* edge=m_glyph->getEdge();
-  for (auto* layer:layerContours_) layer->generateedge(edge,structureChanged);
+  const auto info=m_glyph->renderedPictures();
+  for (auto* layer:layerContours_) layer->generateedge(info,structureChanged);
   refreshReferences();
   updatePictureDecorations();
   highlightSourceKeys(highlightedSourceKeys_);

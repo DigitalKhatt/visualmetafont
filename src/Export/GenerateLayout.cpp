@@ -56,7 +56,7 @@ void GenerateLayout::generateGlyphs(QJsonObject& glyphsObject) {
 
     QJsonArray pathArray;
 
-    edgetoHTML5Path(glyph.copiedPath, pathArray);
+    edgetoHTML5Path(glyph.mpPath(), pathArray);
 
     glyphObject["default"] = pathArray;
 
@@ -71,7 +71,7 @@ void GenerateLayout::generateGlyphs(QJsonObject& glyphsObject) {
       auto alternate = glyph.getAlternate(parameters);
 
       QJsonArray bodyPathArray;
-      edgetoHTML5Path(alternate->copiedPath, bodyPathArray);
+      edgetoHTML5Path(alternate->mpPath(), bodyPathArray);
       glyphObject["maxThird"] = bodyPathArray;
     }
 
@@ -99,7 +99,7 @@ void GenerateLayout::generateGlyphs(QJsonObject& glyphsObject) {
 
         QJsonArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphObject["minLeft"] = pathArray;
       }
 
@@ -113,7 +113,7 @@ void GenerateLayout::generateGlyphs(QJsonObject& glyphsObject) {
 
         QJsonArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphObject["maxLeft"] = pathArray;
       }
 
@@ -127,7 +127,7 @@ void GenerateLayout::generateGlyphs(QJsonObject& glyphsObject) {
 
         QJsonArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphObject["minRight"] = pathArray;
       }
 
@@ -141,7 +141,7 @@ void GenerateLayout::generateGlyphs(QJsonObject& glyphsObject) {
 
         QJsonArray pathArray;
 
-        edgetoHTML5Path(alternate->copiedPath, pathArray);
+        edgetoHTML5Path(alternate->mpPath(), pathArray);
         glyphObject["maxRight"] = pathArray;
       }
     }
@@ -331,22 +331,22 @@ void GenerateLayout::filltoHTML5Path(mp_gr_knot h, QJsonArray& pathArray) {
     p = q;
   } while (p != h);
 }
-void GenerateLayout::edgetoHTML5Path(mp_graphic_object* body, QJsonArray& pathsArray) {
+void GenerateLayout::edgetoHTML5Path(const MPGraphic* body, QJsonArray& pathsArray) {
   if (body) {
     do {
       switch (body->type) {
         case mp_fill_code: {
           QJsonObject pathObject;
 
-          auto fillobject = (mp_fill_object*)body;
+          auto fillobject = body;
 
           QJsonArray pathArray;
 
-          filltoHTML5Path(fillobject->path_p, pathArray);
+          filltoHTML5Path(fillobject->path, pathArray);
 
           pathObject["path"] = pathArray;
 
-          if (fillobject->color_model == mp_rgb_model) {
+          if (fillobject->colorModel == mp_rgb_model) {
             QJsonArray rgbArray;
 
             rgbArray.append(fillobject->color.a_val * 255);

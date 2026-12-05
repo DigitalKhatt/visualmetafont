@@ -9,15 +9,11 @@
 namespace digitalkhatt::qt {
 
 inline QPainterPath pathForGlyph(const GlyphVis& glyph) {
-  mp_edge_object edge{};
-  edge.body = glyph.mpPath();
-  return Glyph::getPath(&edge);
+  return Glyph::pathFromBody(glyph.mpPath());
 }
 
 inline QPicture pictureForGlyph(const GlyphVis& glyph) {
-  mp_edge_object edge{};
-  edge.body = glyph.mpPath();
-  return Glyph::getPicture(&edge);
+  return Glyph::pictureFromBody(glyph.mpPath());
 }
 
 }  // namespace digitalkhatt::qt

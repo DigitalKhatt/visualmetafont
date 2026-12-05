@@ -21,18 +21,11 @@
 #include "projectmetadata.hpp"
 #include "glyphsourcedocument.hpp"
 
-struct MPGlyphInfo {
-  mp_edge_object* currentPicture = nullptr;
-  QMap<QString, mp_edge_object*> controlledPictures;
-  QMap<QString, mp_edge_object*> controlledPictureSources;
-};
-
 class GlyphVis;
 class QDir;
 class Glyph;
 typedef struct MP_instance* MP;
-struct mp_edge_object;
-typedef struct mp_graphic_object mp_graphic_object;
+
 class Font : public QObject {
   Q_OBJECT
 
@@ -77,14 +70,13 @@ class Font : public QObject {
     return m_currentDir;
   }
   std::string executeMetaPost(std::string command);
-  std::vector<mp_edge_object*> getEdges() const;
-  mp_edge_object* getEdge(int charCode);
-  mp_edge_object* previewGlyph(Glyph* glyph, const QString& name, const QString& source,
+  std::vector<MPGlyphPtr> getEdges() const;
+  MPGlyphPtr getEdge(int charCode);
+  MPGlyphPtr previewGlyph(Glyph* glyph, const QString& name, const QString& source,
                                const QMap<QString, double>& coordinates, QString* error,
                                const QVector<QString>* draftPictures = nullptr);
-  MPGlyphInfo getMPGlyphInfo(int charCode);
+  MPFontGlyphSnapshot getMPGlyphInfo(int charCode) const;
   bool hasGlyph(std::string_view glyphName) const;
-  mp_graphic_object* copyEdgeBody(mp_graphic_object* source);
   QString getLog();
   MPFont& mpFont();
   QString familyName();

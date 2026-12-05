@@ -37,7 +37,7 @@ public:
 	void setGlyph(Glyph* glyph, const QString& pictureName = {});
   void setOutlineVisible(bool visible);
   void setFinalPositions(bool enabled);
-	void generateedge(mp_edge_object* h, bool newelement = true);
+	void generateedge(MPFontGlyphSnapshot info, bool newelement = true);
   void layoutAnchorLabels();
   void setAnchorDisplayState(const QSet<QString>& hidden, int labelMode, const QString& selected);
   void setPictureName(const QString& name);
@@ -48,9 +48,10 @@ public:
 private:
 
 	
-	QPainterPath mp_dump_solved_path(mp_fill_object* fill,int numsubpath, bool newelement = true,
-      int sourcePath = -2, const mp_fill_object* sourceGeometry = nullptr,
+	QPainterPath mp_dump_solved_path(const MPGraphic* fill,int numsubpath, bool newelement = true,
+      int sourcePath = -2, const MPGraphic* sourceGeometry = nullptr,
       const QTransform& sourceTransform = {});
+  MPFontGlyphSnapshot pictureSnapshot_; // Keeps the knots held by scene items alive.
   QString pictureName_;
   QStringList pictureNames_;
   QMap<int,int> sourceBindings_;

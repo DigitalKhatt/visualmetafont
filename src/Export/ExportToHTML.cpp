@@ -403,15 +403,18 @@ void ExportToHTML::generateQuranPagesOld(LayoutPageList pages, int lineWidth, Or
     out << "}\n";
   }
 
-  auto glyphs = m_otlayout->glyphs;
+  // Resolving digits while writing can insert entries and rehash the layout's map.
+  std::vector<GlyphVis*> glyphs;
+  glyphs.reserve(m_otlayout->glyphs.size());
+  for (auto& [name, glyph] : m_otlayout->glyphs) glyphs.push_back(&glyph);
 
   out << "glyphs = {};\n";
 
-  for (auto& [name, glyph] : glyphs) {
+  for (auto* glyph : glyphs) {
     //if (usedGlyphs.contains(glyph.charcode)) {
-    out << "glyphs['" << QString::fromStdString(glyph.name) << "'] = function(ctx) {\n";
+    out << "glyphs['" << QString::fromStdString(glyph->name) << "'] = function(ctx) {\n";
 
-    generateGlyph(glyph, out);
+    generateGlyph(*glyph, out);
 
     out << "}\n";
     //}
@@ -420,7 +423,7 @@ void ExportToHTML::generateQuranPagesOld(LayoutPageList pages, int lineWidth, Or
   file.close();
 }
 
-void ExportToHTML::edgetoHTML5Path(mp_graphic_object* body, QTextStream& out)
+void ExportToHTML::edgetoHTML5Path(const MPGraphic* body, QTextStream& out)
 {
 
 
@@ -431,7 +434,7 @@ void ExportToHTML::edgetoHTML5Path(mp_graphic_object* body, QTextStream& out)
       switch (body->type)
       {
       case mp_fill_code: {
-        filltoHTML5Path(((mp_fill_object*)body)->path_p, out);
+        filltoHTML5Path(body->path, out);
 
 
         break;
@@ -532,22 +535,22 @@ void ExportToHTML::generateGlyph(GlyphVis& glyph, QTextStream& out) {
     out << "\tctx.restore();\n";
   }
   else {
-    edgetoHTML5Path(glyph.copiedPath, out);
+    edgetoHTML5Path(glyph.mpPath(), out);
   }
 }
 void ExportToHTML::getImageStream(GlyphVis& glyph, QTextStream& out) {
 
   {
-    mp_graphic_object* body = glyph.mpPath();
+    const MPGraphic* body = glyph.mpPath();
     if (body) {
       do {
         switch (body->type)
         {
         case mp_fill_code: {
-          auto fillobject = (mp_fill_object*)body;
+          auto fillobject = body;
           out << "\tctx.beginPath();\n";
-          filltoHTML5Path(fillobject->path_p, out);
-          if (fillobject->color_model == mp_rgb_model) {
+          filltoHTML5Path(fillobject->path, out);
+          if (fillobject->colorModel == mp_rgb_model) {
             //painter.setBrush(QColor(fillobject->color.a_val, fillobject->color.b_val, fillobject->color.c_val));
             out << "\tctx.fillStyle = 'rgb(" << fillobject->color.a_val * 255 << "," << fillobject->color.b_val * 255 << "," << fillobject->color.c_val * 255 << ")';\n";
 

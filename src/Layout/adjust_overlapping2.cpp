@@ -126,7 +126,7 @@ void LayoutWindow::adjustOverlapping2(LayoutPageList& pages,
         if (glyphToPolys.find(glyphVis) == glyphToPolys.end()) {
           glyphToPolys.insert(
               {glyphVis, buildConvexPartsFromCubics(
-                             getGlyphCubic(glyphVis->copiedPath), CUBIC_FLATNESS_TOLERANCE)});
+                             getGlyphCubic(glyphVis->mpPath()), CUBIC_FLATNESS_TOLERANCE)});
         }
       }
     }
@@ -471,7 +471,7 @@ void LayoutWindow::adjustOverlapping2(LayoutPageList& pages,
           if (glyphToPolys.find(glyphVis) == glyphToPolys.end()) {
             glyphToPolys.insert(
                 {glyphVis, buildConvexPartsFromCubics(
-                               getGlyphCubic(glyphVis->copiedPath), CUBIC_FLATNESS_TOLERANCE)});
+                               getGlyphCubic(glyphVis->mpPath()), CUBIC_FLATNESS_TOLERANCE)});
           }
         }
       }

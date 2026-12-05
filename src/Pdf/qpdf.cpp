@@ -480,7 +480,7 @@ QByteArray MyQPdf::generatePath(const QPainterPath& path, const QTransform& matr
   return result;
 }
 
-QByteArray MyQPdf::generatePath(const mp_graphic_object* body,
+QByteArray MyQPdf::generatePath(const MPGraphic* body,
                                 const QTransform& matrix, PathFlags flags) {
   QByteArray result;
   ByteStream s(&result);
@@ -489,7 +489,7 @@ QByteArray MyQPdf::generatePath(const mp_graphic_object* body,
   for (; body; body = body->next) {
     if (body->type != mp_fill_code && body->type != mp_stroked_code) continue;
 
-    const auto* path = reinterpret_cast<const mp_fill_object*>(body)->path_p;
+    const auto* path = body->path;
     if (!path) continue;
 
     hasPath = true;
@@ -3343,9 +3343,12 @@ int MyQPdfEnginePrivate::writeXobjectForm(GlyphVis& glyph, QString name) {
   return xform;
 }
 void MyQPdfEnginePrivate::writeType3Fonts() {
-  auto glyphs = otlayout->glyphs;
-
-  auto& endOfAyaGlyph = glyphs["endofaya"];
+  GlyphVis emptyGlyph;
+  auto glyphForName = [&](const std::string& name) -> GlyphVis& {
+    const auto found = otlayout->glyphs.find(name);
+    return found == otlayout->glyphs.end() ? emptyGlyph : found->second;
+  };
+  auto& endOfAyaGlyph = glyphForName("endofaya");
 
   auto ayafont = getIndex({endOfAyaGlyph.charcode}).font;
 
@@ -3398,7 +3401,7 @@ void MyQPdfEnginePrivate::writeType3Fonts() {
 
       if (!isSurahFont) {
         glyphName = QString::fromStdString(otlayout->glyphNamePerCode[glyphCode.code]);
-        GlyphVis* glyph = &glyphs[glyphName.toStdString()];
+        GlyphVis* glyph = &glyphForName(glyphName.toStdString());
 
         // if (glyphCode.lefttatweel >= 0.0001 || glyphCode.righttatweel >= 0.0001) {
         if (!glyphCode.parameters.isDefault()) {
@@ -3611,7 +3614,7 @@ QByteArray MyQPdfEnginePrivate::getImageStream(GlyphVis& glyph) {
   MyQPdf::ByteStream steamDataByteStream(&steamDataByteArray);
 
   {
-    mp_graphic_object* body = glyph.mpPath();
+    const MPGraphic* body = glyph.mpPath();
     if (body) {
       steamDataByteStream << "/DeviceRGB cs\n";
       QPainterPath foregroudpath;
@@ -3619,15 +3622,15 @@ QByteArray MyQPdfEnginePrivate::getImageStream(GlyphVis& glyph) {
       do {
         switch (body->type) {
           case mp_fill_code: {
-            auto fillobject = (mp_fill_object*)body;
-            QPainterPath subpath = Glyph::mp_dump_solved_path(fillobject->path_p);
-            if (fillobject->color_model == mp_rgb_model) {
+            auto fillobject = body;
+            QPainterPath subpath = Glyph::mp_dump_solved_path(fillobject->path);
+            if (fillobject->colorModel == mp_rgb_model) {
               // painter.setBrush(QColor(fillobject->color.a_val, fillobject->color.b_val, fillobject->color.c_val));
 
               QColor rgba(fillobject->color.a_val * 255, fillobject->color.b_val * 255, fillobject->color.c_val * 255);
               steamDataByteStream << rgba.redF() << rgba.greenF() << rgba.blueF() << "sc\n";
               steamDataByteStream << MyQPdf::generatePath(subpath, stroker.matrix, MyQPdf::FillPath);
-            } else if (fillobject->color_model == mp_no_model) {
+            } else if (fillobject->colorModel == mp_no_model) {
               foregroudpath.addPath(subpath);
             }
 

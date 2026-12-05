@@ -213,7 +213,7 @@ QByteArray QuranPdfWriterPdfHummus::pathToPdf(const QPainterPath& path, bool fil
   return out;
 }
 
-QByteArray QuranPdfWriterPdfHummus::edgeToPdf(const mp_graphic_object* body,
+QByteArray QuranPdfWriterPdfHummus::edgeToPdf(const MPGraphic* body,
                                                bool fill) {
   QByteArray out;
   QTextStream ts(&out, QIODevice::WriteOnly);
@@ -223,7 +223,7 @@ QByteArray QuranPdfWriterPdfHummus::edgeToPdf(const mp_graphic_object* body,
   for (; body; body = body->next) {
     if (body->type != mp_fill_code && body->type != mp_stroked_code) continue;
 
-    auto* path = reinterpret_cast<const mp_fill_object*>(body)->path_p;
+    auto* path = body->path;
     if (!path) continue;
 
     ts << path->x_coord << ' ' << path->y_coord << " m\n";
@@ -679,21 +679,21 @@ QByteArray QuranPdfWriterPdfHummus::getImageStream(GlyphVis& glyph) {
   s.setRealNumberPrecision(6);
 
   {
-    mp_graphic_object* body = glyph.mpPath();
+    const MPGraphic* body = glyph.mpPath();
     if (body) {
       s << "/DeviceRGB cs\n";
       QPainterPath foreground;
       foreground.setFillRule(Qt::WindingFill);
       do {
         if (body->type == mp_fill_code) {
-          auto fillobject = (mp_fill_object*)body;
-          QPainterPath subpath = Glyph::mp_dump_solved_path(fillobject->path_p);
-          if (fillobject->color_model == mp_rgb_model) {
+          auto fillobject = body;
+          QPainterPath subpath = Glyph::mp_dump_solved_path(fillobject->path);
+          if (fillobject->colorModel == mp_rgb_model) {
             QColor rgba(fillobject->color.a_val * 255, fillobject->color.b_val * 255, fillobject->color.c_val * 255);
             s << rgba.redF() << ' ' << rgba.greenF() << ' ' << rgba.blueF() << " sc\n";
             s.flush();
             out += pathToPdf(subpath, true);
-          } else if (fillobject->color_model == mp_no_model) {
+          } else if (fillobject->colorModel == mp_no_model) {
             foreground.addPath(subpath);
           }
         }

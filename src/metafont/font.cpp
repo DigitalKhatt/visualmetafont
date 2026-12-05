@@ -477,15 +477,15 @@ std::string Font::executeMetaPost(std::string command) {
   synchronizeAnchorVisibility();
   return result;
 }
-std::vector<mp_edge_object*> Font::getEdges() const {
-  return m_mpFont.edges();
+std::vector<MPGlyphPtr> Font::getEdges() const {
+  return m_mpFont.renderedGlyphs();
 };
 
-mp_edge_object* Font::getEdge(int charCode) {
-  return m_mpFont.edge(charCode);
+MPGlyphPtr Font::getEdge(int charCode) {
+  return m_mpFont.renderedGlyph(charCode);
 }
 
-mp_edge_object* Font::previewGlyph(Glyph* glyph, const QString& name, const QString& source,
+MPGlyphPtr Font::previewGlyph(Glyph* glyph, const QString& name, const QString& source,
                                    const QMap<QString, double>& coordinates, QString* error,
                                    const QVector<QString>* draftPictures) {
   error->clear();
@@ -522,7 +522,7 @@ mp_edge_object* Font::previewGlyph(Glyph* glyph, const QString& name, const QStr
     // Keep the prefix on the first source line for MetaPost diagnostics.
     previewFont_->execute((program + source).toLatin1().toStdString());
     const int code = scaled ? 983040 : int(previewFont_->numericVariable(name.toStdString()));
-    if (auto* edge = previewFont_->edge(code)) return edge;
+    if (auto edge = previewFont_->renderedGlyph(code)) return edge;
     *error = tr("The glyph did not produce a drawing.");
   } catch (const std::exception& exception) {
     *error = QString::fromUtf8(exception.what()).trimmed();
@@ -532,151 +532,13 @@ mp_edge_object* Font::previewGlyph(Glyph* glyph, const QString& name, const QStr
   return nullptr;
 }
 
-MPGlyphInfo Font::getMPGlyphInfo(int charCode) {
-  MPGlyphInfo info;
-
-  auto mpInfo = m_mpFont.glyphInfo(charCode);
-  info.currentPicture = mpInfo.currentPicture;
-  for (const auto& [name, picture] : mpInfo.controlledPictures)
-    info.controlledPictures.insert(QString::fromStdString(name), picture);
-  for (const auto& [name, picture] : mpInfo.controlledPictureSources)
-    info.controlledPictureSources.insert(QString::fromStdString(name),picture);
-
-  return info;
+MPFontGlyphSnapshot Font::getMPGlyphInfo(int charCode) const {
+  return m_mpFont.glyphInfo(charCode);
 }
 
 bool Font::hasGlyph(std::string_view glyphName) const {
   return m_mpFont.hasGlyph(glyphName);
 }
-mp_graphic_object* Font::copyEdgeBody(mp_graphic_object* body) {
-  return m_mpFont.copyBody(body);
-/* Legacy implementation retained temporarily for reference.
-#if 0
-  mp_graphic_object* result = nullptr;
-
-  auto copypath = [this](mp_gr_knot knot) {
-    mp_gr_knot p, current, ret;
-
-    ret = nullptr;
-
-    if (knot == nullptr) return ret;
-
-    ret = (mp_gr_knot)mp_xmalloc(mp, 1, sizeof(struct mp_gr_knot_data));  // new mp_gr_knot_data();
-
-    ret->x_coord = knot->x_coord;
-    ret->y_coord = knot->y_coord;
-    ret->left_x = knot->left_x;
-    ret->left_y = knot->left_y;
-    ret->right_x = knot->right_x;
-    ret->right_y = knot->right_y;
-    ret->data.types.left_type = knot->data.types.left_type;
-    ret->next = nullptr;
-
-    current = ret;
-
-    p = knot->next;
-    while (p != knot) {
-      mp_gr_knot tmp = (mp_gr_knot)mp_xmalloc(mp, 1, sizeof(struct mp_gr_knot_data));  // new mp_gr_knot_data();
-
-      tmp->left_x = p->left_x;
-      tmp->left_y = p->left_y;
-      tmp->x_coord = p->x_coord;
-      tmp->y_coord = p->y_coord;
-      tmp->right_x = p->right_x;
-      tmp->right_y = p->right_y;
-      tmp->data.types.left_type = p->data.types.left_type;
-
-      current->next = tmp;
-      current = tmp;
-
-      p = p->next;
-    }
-
-    current->next = ret;
-
-    return ret;
-  };
-
-  mp_graphic_object* currObject = nullptr;
-
-  if (body) {
-    do {
-      switch (body->type) {
-        case mp_fill_code: {
-          mp_fill_object* fillobject = (mp_fill_object*)body;
-          mp_gr_knot newpath = copypath(fillobject->path_p);
-
-          mp_fill_object* nextObject = (mp_fill_object*)mp_new_graphic_object(mp, mp_fill_code);
-          nextObject->type = mp_fill_code;
-          nextObject->path_p = newpath;
-          nextObject->next = nullptr;
-          nextObject->pre_script = fillobject->pre_script != nullptr
-                                       ? xstrdup(fillobject->pre_script)
-                                       : nullptr;
-          nextObject->post_script = fillobject->post_script != nullptr
-                                        ? xstrdup(fillobject->post_script)
-                                        : nullptr;
-          nextObject->pen_p = nullptr;
-          nextObject->htap_p = nullptr;
-
-          if (fillobject->color_model == mp_rgb_model) {
-            nextObject->color_model = mp_rgb_model;
-            nextObject->color = fillobject->color;
-          }
-
-          if (currObject == nullptr) {
-            currObject = (mp_graphic_object*)nextObject;
-            result = currObject;
-          } else {
-            currObject->next = (mp_graphic_object*)nextObject;
-            currObject = currObject->next;
-          }
-
-          break;
-        }
-        case mp_stroked_code: {
-          mp_stroked_object* fillobject = (mp_stroked_object*)body;
-          mp_gr_knot newpath = copypath(fillobject->path_p);
-
-          mp_stroked_object* nextObject = (mp_stroked_object*)mp_new_graphic_object(mp, mp_stroked_code);  // new mp_fill_object;
-          nextObject->type = mp_stroked_code;
-          nextObject->path_p = newpath;
-          nextObject->next = nullptr;
-          nextObject->pre_script = fillobject->pre_script != nullptr
-                                       ? xstrdup(fillobject->pre_script)
-                                       : nullptr;
-          nextObject->post_script = fillobject->post_script != nullptr
-                                        ? xstrdup(fillobject->post_script)
-                                        : nullptr;
-          nextObject->pen_p = nullptr;
-          // nextObject->htap_p = nullptr;
-
-          if (fillobject->color_model == mp_rgb_model) {
-            nextObject->color_model = mp_rgb_model;
-            nextObject->color = fillobject->color;
-          }
-
-          if (currObject == nullptr) {
-            currObject = (mp_graphic_object*)nextObject;
-            result = currObject;
-          } else {
-            currObject->next = (mp_graphic_object*)nextObject;
-            currObject = currObject->next;
-          }
-
-          break;
-        }
-        default:
-          break;
-      }
-
-    } while (body = body->next);
-  }
-
-  return result;
-#endif */
-}
-
 QString Font::getLog() {
   return QString::fromStdString(m_mpFont.log()).trimmed();
 }

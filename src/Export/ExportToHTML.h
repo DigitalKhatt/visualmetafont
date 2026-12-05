@@ -10,7 +10,7 @@
 #include "OtLayout.h"
 #include "qtextstream.h"
 
-struct mp_graphic_object;
+struct MPGraphic;
 typedef struct mp_gr_knot_data*mp_gr_knot;
 
 class ExportToHTML
@@ -21,7 +21,7 @@ public:
 	void generateQuranPages(LayoutPageList pages, int lineWidth, OriginalPageList originalText, int scale);
 	void generateQuranPagesOld(LayoutPageList pages, int lineWidth, OriginalPageList originalText, int scale);
   
-	void edgetoHTML5Path(mp_graphic_object* body, QTextStream& out);
+	void edgetoHTML5Path(const MPGraphic* body, QTextStream& out);
 	void filltoHTML5Path(mp_gr_knot h, QTextStream& out);
 	void generateGlyph(GlyphVis& glyph, QTextStream & out);
 	void getImageStream(GlyphVis& glyph, QTextStream & out);

@@ -11,7 +11,7 @@
 #include "qtextstream.h"
 #include <string_view>
 
-struct mp_graphic_object;
+struct MPGraphic;
 typedef struct mp_gr_knot_data* mp_gr_knot;
 
 namespace GenerateLayoutSupport {
@@ -37,7 +37,7 @@ public:
   void generateGlyphs(QJsonObject& glyphsObject);
   void generateSuraLocations(QJsonArray& surasArray);
 
-  void edgetoHTML5Path(mp_graphic_object* body, QJsonArray& pathsArray);
+  void edgetoHTML5Path(const MPGraphic* body, QJsonArray& pathsArray);
   void filltoHTML5Path(mp_gr_knot h, QJsonArray& pathArray);
 
 private:
