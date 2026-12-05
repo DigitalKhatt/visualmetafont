@@ -1,52 +1,42 @@
 /*
  * Copyright (c) 2015-2020 DigitalKhatt contributors
  * SPDX-License-Identifier: MIT
- * See LICENSE in the repository root for the full license text.
  */
-
 #pragma once
-#ifndef GLYPHPARAMETERCONTROLLER_H
-#define GLYPHPARAMETERCONTROLLER_H
-#include <QWidget>
-#include "qtvariantproperty.h"
-#include "qtgroupboxpropertybrowser.h"
-#include "qttreepropertybrowser.h"
-#include "qtpropertybrowser.h"
-#include "glyph.hpp"
-#include "editorfactory.hpp"
 
-class QtSliderFactory;
-class QtIntPropertyManager;
-class QtDoublePropertyManager;
+#include <QHash>
+#include <QWidget>
+#include <functional>
+
+class Glyph;
+class QFormLayout;
+class QPushButton;
+class QVariant;
+class QVBoxLayout;
 
 class GlyphParameterController : public QWidget {
-	Q_OBJECT
+  Q_OBJECT
 
 public:
-	GlyphParameterController(QWidget * parent = Q_NULLPTR);
-	GlyphParameterController(Glyph* glyph, QWidget * parent = Q_NULLPTR);
-	~GlyphParameterController();
-	void setGlyph(Glyph* glyph);
+  explicit GlyphParameterController(QWidget* parent = nullptr);
+  GlyphParameterController(Glyph* glyph, QWidget* parent = nullptr);
+  void setGlyph(Glyph* glyph);
+  int axisControlsHeight(int width) const;
 
-private slots:
-	void slotValueChanged(QtProperty *property, const QVariant &value);	
-	void glyphChanged(QString name);
+private:
+  using RefreshEditor = std::function<void(const QVariant&)>;
+  void rebuildForm();
+  void glyphChanged(const QString& name);
+  void addProperty(QFormLayout* form, const QString& name, const QVariant& value, bool writable);
+  void addRow(QFormLayout* form, const QString& name, const QString& label, QWidget* editor, RefreshEditor refresh);
+  void editProperty(const QString& name, const QVariant& value);
+  void resetAxes();
 
-private:	
-	void addProperties();
-
-	Glyph* m_glyph = nullptr;
-
-	
-	
-	QMap<QtProperty *, QString>     m_propertyToName;	
-	QMap<QString, QtProperty *>     m_nametoProperty;
-
-	QtAbstractPropertyBrowser    *m_browser;
-	QtVariantPropertyManager *m_manager;
-	QtVariantPropertyManager *m_readOnlyManager;
-	QtVariantEditorFactory * m_variantfactory;
-	QtAxisFactory * m_axisFactory;
-	QtDoublePropertyManager *m_axisManager;
+  Glyph* glyph_ = nullptr;
+  QVBoxLayout* axisControls_;
+  QFormLayout* detailsForm_;
+  QFormLayout* axesForm_;
+  QFormLayout* parametersForm_;
+  QPushButton* resetAll_;
+  QHash<QString, RefreshEditor> editors_;
 };
-#endif // GLYPHPARAMETERCONTROLLER_H

@@ -527,7 +527,8 @@ void GlyphWindow::createDockWindows() {
   createUndoView();
   generatePropertiesView();
 
-  tabifyDockWidget(dockUndo, dockProprties);
+  tabifyDockWidget(dockUndo, dockProperties);
+  dockProperties->raise();
 
   createPathView();
   createLayersView();
@@ -567,18 +568,30 @@ void GlyphWindow::createPathView() {
 }
 void GlyphWindow::showEvent(QShowEvent* event) {
   QMainWindow::showEvent(event);
-  if (!dockLayoutInitialized_) {
-    dockLayoutInitialized_=true;
-    resizeDocks({dockUndo, dockPath, findChild<QDockWidget*>("anchorsDock")}, {140, 400, 220},
-                Qt::Vertical);
-  }
+  if (dockLayoutInitialized_) return;
+  dockLayoutInitialized_ = true;
+  // The main window assigns the dock widths after the first show event.
+  QTimer::singleShot(0, this, [this] {
+    auto* viewport = propertiesScroll_->viewport();
+    auto* controller = static_cast<GlyphParameterController*>(propertiesScroll_->widget());
+    auto* anchors = findChild<QDockWidget*>("anchorsDock");
+    const int controls = controller->axisControlsHeight(viewport->width());
+    const int propertiesHeight = controls + dockProperties->height() - viewport->height();
+    const int remaining = qMax(1, dockProperties->height() + dockPath->height() + anchors->height() - propertiesHeight);
+    if (remaining < dockPath->minimumSizeHint().height() + anchors->minimumSizeHint().height()) {
+      tabifyDockWidget(anchors, dockPath);
+      anchors->raise();
+      resizeDocks({dockProperties, anchors}, {propertiesHeight, remaining}, Qt::Vertical);
+    } else {
+      const int anchorsHeight = remaining / 3;
+      resizeDocks({dockProperties, dockPath, anchors}, {propertiesHeight, remaining - anchorsHeight, anchorsHeight}, Qt::Vertical);
+    }
+  });
 }
 void GlyphWindow::resizeEvent(QResizeEvent* event) {
   QMainWindow::resizeEvent(event);
-  if (tabWidget != NULL) {
-    this->resizeDocks({metapostCode, dockUndo}, {this->width() / 4, this->width() / 4}, Qt::Horizontal);
-    // tabWidget->setMinimumWidth(this->width() / 3);
-    // tabWidget->resize(this->width() / 3, tabWidget->height());
+  if (dockProperties) {
+    resizeDocks({metapostCode, dockProperties}, {width() / 4, width() / 4}, Qt::Horizontal);
   }
 }
 void GlyphWindow::createStatusBar() {
@@ -969,19 +982,13 @@ void GlyphWindow::createUndoView() {
   viewMenu->addAction(dockUndo->toggleViewAction());
 }
 void GlyphWindow::generatePropertiesView() {
-  dockProprties = new QDockWidget(tr("Proprties"), this);
-  dockProprties->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-
-  addDockWidget(Qt::RightDockWidgetArea, dockProprties);
-  dockProprties->setWindowTitle("Proprties");
-
-  viewMenu->addAction(dockProprties->toggleViewAction());
-
-  GlyphParameterController* controller = new GlyphParameterController(glyph, this);
-
-  QScrollArea* scroll3 = new QScrollArea();
-  scroll3->setWidgetResizable(true);
-  scroll3->setWidget(controller);
-
-  dockProprties->setWidget(scroll3);
+  dockProperties = new QDockWidget(tr("Properties"), this);
+  dockProperties->setObjectName("glyphPropertiesDock");
+  dockProperties->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+  propertiesScroll_ = new QScrollArea(dockProperties);
+  propertiesScroll_->setWidgetResizable(true);
+  propertiesScroll_->setWidget(new GlyphParameterController(glyph, propertiesScroll_));
+  dockProperties->setWidget(propertiesScroll_);
+  addDockWidget(Qt::RightDockWidgetArea, dockProperties);
+  viewMenu->addAction(dockProperties->toggleViewAction());
 }

@@ -221,8 +221,8 @@ set(GlyphWindow
   glyphwindow/ruleritem.cpp
   glyphwindow/pathview.h
   glyphwindow/pathview.cpp
-  glyphwindow/editorfactory.hpp
-  glyphwindow/editorfactory.cpp
+  glyphwindow/axiseditor.hpp
+  glyphwindow/axiseditor.cpp
   )
 source_group("GlyphWindow" FILES ${GlyphWindow})
 
@@ -357,7 +357,7 @@ set(QT_STATIC_PLUGINS
 )
 endif()
 
-add_dependencies(${PROJECT_NAME} digitalkhatt_otlayout QtPropertyBrowser)
+add_dependencies(${PROJECT_NAME} digitalkhatt_otlayout)
 add_dependencies(${LUATEX_NAME} harfbuzz mplib)
 
 if (UNIX)
@@ -372,7 +372,7 @@ target_link_libraries(${LUATEX_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Wl,--excl
 
 if (NOT EMSCRIPTEN)
   # Link with other targets.
-  target_link_libraries(${PROJECT_NAME} PUBLIC digitalkhatt_otlayout PRIVATE QtPropertyBrowser
+  target_link_libraries(${PROJECT_NAME} PUBLIC digitalkhatt_otlayout PRIVATE
     Qt5::Core Qt5::CorePrivate Qt5::GuiPrivate Qt5::Gui Qt5::Svg Qt5::PrintSupport Qt5::Widgets Qt5::Sql
     ${QT_STATIC_PLUGINS}
     ZLIB::ZLIB
@@ -384,7 +384,7 @@ if (NOT EMSCRIPTEN)
   )
 
 else()
-  target_link_libraries(${PROJECT_NAME} PUBLIC digitalkhatt_otlayout digitalkhatt_layout_export QtPropertyBrowser
+  target_link_libraries(${PROJECT_NAME} PUBLIC digitalkhatt_otlayout digitalkhatt_layout_export
     Qt5::Core Qt5::CorePrivate Qt5::GuiPrivate Qt5::Gui Qt5::Svg Qt5::PrintSupport Qt5::Widgets
     Qt5::QJpegPlugin
     Qt5::QSvgPlugin
@@ -481,12 +481,16 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
+  find_package(Qt5 REQUIRED COMPONENTS Test)
   add_executable(visualmetafont_test_axis_editor
-    tests/AxisEditorFactoryTest.cpp glyphwindow/editorfactory.cpp glyphwindow/editorfactory.hpp)
-  target_include_directories(visualmetafont_test_axis_editor PRIVATE glyphwindow)
-  target_link_libraries(visualmetafont_test_axis_editor PRIVATE Qt5::Widgets QtPropertyBrowser)
+    tests/AxisEditorTest.cpp glyphwindow/axiseditor.cpp glyphwindow/glyphparametercontroller.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/digitalkhatt_engine.qrc")
+  target_link_libraries(visualmetafont_test_axis_editor PRIVATE ${VMF_SL} Qt5::Test)
   add_test(NAME visualmetafont.axis_editor COMMAND visualmetafont_test_axis_editor)
   set_tests_properties(visualmetafont.axis_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_test(NAME visualmetafont.mac_axis_editor COMMAND visualmetafont_test_axis_editor -platform cocoa -style macintosh)
+  endif()
 endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
@@ -498,33 +502,37 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp")
+  add_test(NAME visualmetafont.madina_axis_editor COMMAND visualmetafont_test_axis_editor
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp")
+  set_tests_properties(visualmetafont.madina_axis_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(visualmetafont_test_anchor_display
     tests/AnchorDisplayTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
   target_include_directories(visualmetafont_test_anchor_display PRIVATE demos)
-  target_link_libraries(visualmetafont_test_anchor_display PRIVATE ${VMF_SL} QtPropertyBrowser Qt5::Test)
+  target_link_libraries(visualmetafont_test_anchor_display PRIVATE ${VMF_SL} Qt5::Test)
   add_test(NAME visualmetafont.anchor_display COMMAND visualmetafont_test_anchor_display)
   set_tests_properties(visualmetafont.anchor_display PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(visualmetafont_test_metapost_editor
     tests/MetaPostEditorTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
-  find_package(Qt5 REQUIRED COMPONENTS Test)
   target_include_directories(visualmetafont_test_metapost_editor PRIVATE demos)
-  target_link_libraries(visualmetafont_test_metapost_editor PRIVATE ${VMF_SL} QtPropertyBrowser Qt5::Test)
+  target_link_libraries(visualmetafont_test_metapost_editor PRIVATE ${VMF_SL} Qt5::Test)
   add_test(NAME visualmetafont.metapost_editor COMMAND visualmetafont_test_metapost_editor)
   set_tests_properties(visualmetafont.metapost_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(visualmetafont_test_picture_editor
     tests/PictureEditorTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
   target_include_directories(visualmetafont_test_picture_editor PRIVATE demos)
-  target_link_libraries(visualmetafont_test_picture_editor PRIVATE ${VMF_SL} QtPropertyBrowser Qt5::Test)
+  target_link_libraries(visualmetafont_test_picture_editor PRIVATE ${VMF_SL} Qt5::Test)
   add_test(NAME visualmetafont.picture_editor COMMAND visualmetafont_test_picture_editor)
   set_tests_properties(visualmetafont.picture_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_test(NAME visualmetafont.mac_open_properties COMMAND visualmetafont_test_metapost_editor
+      -platform cocoa -style macintosh --open-properties "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp")
     add_test(NAME visualmetafont.mac_tree_checkboxes COMMAND visualmetafont_test_picture_editor
       -platform cocoa -style macintosh --native-checkboxes)
   endif()
   add_executable(visualmetafont_test_endofaya_pictures
     tests/EndofayaPicturesTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
   target_include_directories(visualmetafont_test_endofaya_pictures PRIVATE demos)
-  target_link_libraries(visualmetafont_test_endofaya_pictures PRIVATE ${VMF_SL} QtPropertyBrowser Qt5::Test)
+  target_link_libraries(visualmetafont_test_endofaya_pictures PRIVATE ${VMF_SL} Qt5::Test)
   add_test(NAME visualmetafont.endofaya_pictures COMMAND visualmetafont_test_endofaya_pictures
     "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp")
   set_tests_properties(visualmetafont.endofaya_pictures PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

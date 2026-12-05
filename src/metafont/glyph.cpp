@@ -799,8 +799,10 @@ QUndoStack* Glyph::undoStack() const {
   return m_undoStack;
 }
 void Glyph::setPropertyWithUndo(const QString& name, const QVariant& value) {
-  ChangeGlyphPropertyCommand* command = new ChangeGlyphPropertyCommand(this, name, value);
-  m_undoStack->push(command);
+  setPropertyWithUndo(name, value, true);
+}
+void Glyph::setPropertyWithUndo(const QString& name, const QVariant& value, bool mergeWithPrevious) {
+  m_undoStack->push(new ChangeGlyphPropertyCommand(this, name, value, nullptr, mergeWithPrevious));
 }
 QPainterPath Glyph::getPathFromEdge(const MPGlyph* h) {
   QPainterPath localpath;

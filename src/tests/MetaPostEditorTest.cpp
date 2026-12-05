@@ -1,5 +1,6 @@
 #include <QtWidgets>
 #include <QtTest/QTest>
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -228,6 +229,40 @@ enddefchar;
           "initialize nested component pictures in source order at the mapped project defaults");
 }
 
+static void checkOpeningSliders(const GlyphWindow& window) {
+  auto* properties = window.findChild<QDockWidget*>("glyphPropertiesDock");
+  require(properties, "glyph window has a Properties dock");
+  auto* scroll = qobject_cast<QScrollArea*>(properties->widget());
+  auto* details = properties->findChild<QToolButton*>("toggleGlyphDetails");
+  require(scroll && details && !details->isChecked(), "glyph details are closed on opening");
+  const auto sliders = properties->findChildren<QSlider*>("axisSlider");
+  require(!sliders.isEmpty() && QTest::qWaitFor([&] {
+    if (scroll->verticalScrollBar()->value() != 0) return false;
+    return std::all_of(sliders.begin(), sliders.end(), [&](QSlider* slider) {
+      const QRect bounds(slider->mapTo(scroll->viewport(), {}), slider->size());
+      return !slider->visibleRegion().isEmpty() && scroll->viewport()->rect().contains(bounds);
+    });
+  }), "each project slider is visible without scrolling when the glyph window opens");
+}
+
+static void openMadinaProperties(const QString& fontPath) {
+  Font font;
+  require(font.loadFile(fontPath), "load Madina for the Properties dock");
+  QApplication::restoreOverrideCursor();
+  for (const QString name : {"qaf.isol", "behshape.isol"}) {
+    auto* glyph = font.glyphperName.value(name);
+    require(glyph, "open Madina isolated glyph");
+    GlyphWindow window(glyph);
+    if (name == "qaf.isol") {
+      window.showMaximized();
+    } else {
+      window.resize(1200, 780);
+      window.show();
+    }
+    checkOpeningSliders(window);
+  }
+}
+
 static void editAndProof() {
   QTemporaryDir temporary;
   QDir dir(temporary.path());
@@ -253,7 +288,9 @@ enddefchar;
   QApplication::restoreOverrideCursor();
   auto* glyph = font.glyphs.first();
   auto* window = new GlyphWindow(glyph);
+  window->resize(1200, 780);
   window->show(); QApplication::processEvents();
+  checkOpeningSliders(*window);
   auto* editor = window->findChild<MetaPostEditor*>();
   auto* view = window->findChild<GlyphView*>();
   auto* scene = view->getScene();
@@ -542,6 +579,10 @@ static void realFontLinks(const QString& project,const QString& screenshot) {
 int main(int argc, char** argv) {
   QApplication application(argc,argv);
   try {
+    if (argc == 3 && QByteArray(argv[1]) == "--open-properties") {
+      openMadinaProperties(QString::fromLocal8Bit(argv[2]));
+      return 0;
+    }
     standalone();
     sourceIndex();
     previewDependencies();

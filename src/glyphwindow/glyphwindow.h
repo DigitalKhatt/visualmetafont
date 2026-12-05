@@ -47,7 +47,7 @@ class GlyphWindow : public QMainWindow {
   MP _mp_instance;
 
   // QSvgWidget * svgWidget ;
-  QScrollArea* scrollArea;
+  QScrollArea* propertiesScroll_;
 
   MetaPostEditor* mpostEdit = nullptr;
   QLabel* selectionCount_ = nullptr;
@@ -89,7 +89,7 @@ class GlyphWindow : public QMainWindow {
 
   QPointer<QUndoStack> undoStack;
   QUndoView* undoView;
-  QDockWidget* dockProprties;
+  QDockWidget* dockProperties = nullptr;
   QDockWidget* dockUndo;
   QDockWidget* dockPath;
   QDockWidget* metapostCode;

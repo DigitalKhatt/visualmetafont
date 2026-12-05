@@ -258,6 +258,7 @@ class Glyph : public QObject {
   Font* font;
 
   void setPropertyWithUndo(const QString& name, const QVariant& value);
+  void setPropertyWithUndo(const QString& name, const QVariant& value, bool mergeWithPrevious);
 
   bool isDirty;
 

@@ -11,8 +11,9 @@ static const int changeGlyphPropertyCommandId = 1;
 
 
 
-ChangeGlyphPropertyCommand::ChangeGlyphPropertyCommand(Glyph* glyph, const QString& propertyName, QVariant value, QUndoCommand* parent)
-  : QUndoCommand(parent)
+ChangeGlyphPropertyCommand::ChangeGlyphPropertyCommand(Glyph* glyph, const QString& propertyName, QVariant value,
+                                                       QUndoCommand* parent, bool mergeWithPrevious)
+  : QUndoCommand(parent), m_mergeWithPrevious(mergeWithPrevious)
 {
 
   setText(QObject::tr("Set %1's value").arg(propertyName));
@@ -44,7 +45,8 @@ bool ChangeGlyphPropertyCommand::mergeWith(const QUndoCommand* command)
   const ChangeGlyphPropertyCommand* other = static_cast<const ChangeGlyphPropertyCommand*>(command);
   // Image import, replacement, scaling and removal are separate user actions.
   // Merging an import with a later removal loses the image on Undo.
-  if (m_glyph != other->m_glyph || m_propertyName == "image" || m_propertyName != other->m_propertyName)
+  if (!other->m_mergeWithPrevious || m_glyph != other->m_glyph ||
+      m_propertyName == "image" || m_propertyName != other->m_propertyName)
     return false;
 
   m_newValue = other->m_newValue;

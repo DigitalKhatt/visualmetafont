@@ -16,7 +16,8 @@
 class ChangeGlyphPropertyCommand : public QUndoCommand
 {
 public:
-  ChangeGlyphPropertyCommand(Glyph* glyph, const QString& propertyName, QVariant value, QUndoCommand* parent = 0);
+  ChangeGlyphPropertyCommand(Glyph* glyph, const QString& propertyName, QVariant value,
+                            QUndoCommand* parent = nullptr, bool mergeWithPrevious = true);
   void undo() Q_DECL_OVERRIDE;
   void redo() Q_DECL_OVERRIDE;
   bool mergeWith(const QUndoCommand* command) Q_DECL_OVERRIDE;
@@ -27,6 +28,7 @@ private:
   QString m_propertyName;
   QVariant m_oldValue;
   QVariant m_newValue;
+  bool m_mergeWithPrevious;
 };
 
 class GlyphSourceChangeCommand : public QUndoCommand

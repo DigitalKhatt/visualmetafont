@@ -1,223 +1,219 @@
 /*
  * Copyright (c) 2015-2020 DigitalKhatt contributors
  * SPDX-License-Identifier: MIT
- * See LICENSE in the repository root for the full license text.
  */
-
 #include "glyphparametercontroller.hpp"
-#include "qtpropertymanager.h"
-#include "qteditorfactory.h"
-#include "font.hpp"
-# include <QtWidgets>
-#include <iostream>
+#include "axiseditor.hpp"
+#include "glyph.hpp"
 
-GlyphParameterController::GlyphParameterController(QWidget* parent) : GlyphParameterController(NULL, parent) {
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMetaProperty>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <limits>
+#include <utility>
+
+namespace {
+QFormLayout* makeForm(QWidget* parent = nullptr) {
+  auto* form = new QFormLayout(parent);
+  form->setContentsMargins(0, 0, 0, 0);
+  form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+  form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  return form;
 }
-GlyphParameterController::GlyphParameterController(Glyph* glyph, QWidget* parent) : QWidget(parent) {
-  m_browser = new QtGroupBoxPropertyBrowser(this);
-  //m_browser->setRootIsDecorated(true);
 
-  QFont textEditFont("DejaVu Sans Mono");
+QDoubleSpinBox* makeNumberBox(QWidget* parent) {
+  auto* box = new QDoubleSpinBox(parent);
+  box->setRange(std::numeric_limits<double>::lowest(), std::numeric_limits<double>::max());
+  box->setKeyboardTracking(false);
+  return box;
+}
 
-  //textEditFont.setPointSize(20);
-  m_browser->setFont(textEditFont);
+template <typename Box, typename Number>
+void displayNumber(Box* box, Number value) {
+  const QSignalBlocker blocker(box);
+  box->setValue(value);
+}
+}
 
-  QVBoxLayout* layout = new QVBoxLayout(this);
-  layout->getContentsMargins(0, 0, 0, 0);
-  layout->addWidget(m_browser);
-  auto* reset = new QPushButton(tr("Reset internal parameters"), this);
-  reset->setObjectName("resetDesignAxes");
-  layout->addWidget(reset);
-  connect(reset, &QPushButton::clicked, this, [this] {
-    if (!m_glyph) return;
-    m_glyph->undoStack()->beginMacro(tr("Reset internal parameters"));
-    for (const auto& axis : m_glyph->font->project.internalParameters())
-      m_glyph->setPropertyWithUndo(axis.key.toUtf8(), QVariant::fromValue(Glyph::AxisType{axis.defaultValue}));
-    m_glyph->undoStack()->endMacro();
+GlyphParameterController::GlyphParameterController(QWidget* parent)
+    : GlyphParameterController(nullptr, parent) {}
+
+GlyphParameterController::GlyphParameterController(Glyph* glyph, QWidget* parent)
+    : QWidget(parent), axisControls_(new QVBoxLayout), axesForm_(makeForm()), parametersForm_(makeForm()),
+      resetAll_(new QPushButton(tr("Reset internal parameters"), this)) {
+  auto* details = new QWidget(this);
+  detailsForm_ = makeForm(details);
+  details->hide();
+  auto* toggle = new QToolButton(this);
+  toggle->setObjectName("toggleGlyphDetails");
+  toggle->setText(tr("Glyph details"));
+  toggle->setCheckable(true);
+  toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  toggle->setArrowType(Qt::RightArrow);
+  connect(toggle, &QToolButton::toggled, details, [toggle, details](bool open) {
+    toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+    details->setVisible(open);
   });
 
-  m_readOnlyManager = new QtVariantPropertyManager(this);
-  m_manager = new QtVariantPropertyManager(this);
-  m_variantfactory = new QtVariantEditorFactory(this);
-  
-  m_axisManager = new QtDoublePropertyManager(this);
-  m_axisFactory = new QtAxisFactory(this);
-
-  m_browser->setFactoryForManager(m_manager, m_variantfactory);
-  m_browser->setFactoryForManager(m_axisManager, m_axisFactory);
-
-  connect(m_manager, &QtVariantPropertyManager::valueChanged, this, &GlyphParameterController::slotValueChanged);
-  connect(m_axisManager, &QtDoublePropertyManager::valueChanged, this, &GlyphParameterController::slotValueChanged);
-
+  resetAll_->setObjectName("resetDesignAxes");
+  resetAll_->setEnabled(false);
+  auto* layout = new QVBoxLayout(this);
+  layout->addLayout(axisControls_);
+  axisControls_->addWidget(toggle, 0, Qt::AlignLeft);
+  axisControls_->addWidget(details);
+  axisControls_->addLayout(axesForm_);
+  layout->addWidget(resetAll_);
+  layout->addLayout(parametersForm_);
+  layout->addStretch();
+  connect(resetAll_, &QPushButton::clicked, this, &GlyphParameterController::resetAxes);
   setGlyph(glyph);
 }
-GlyphParameterController::~GlyphParameterController() {
 
+int GlyphParameterController::axisControlsHeight(int width) const {
+  const auto margins = layout()->contentsMargins();
+  const int contentsWidth = qMax(0, width - margins.left() - margins.right());
+  const int height = axisControls_->hasHeightForWidth() ? axisControls_->heightForWidth(contentsWidth)
+                                                        : axisControls_->sizeHint().height();
+  return margins.top() + height + margins.bottom();
 }
+
 void GlyphParameterController::setGlyph(Glyph* glyph) {
-  if (m_glyph == glyph)
-    return;
-
-  if (m_glyph) {
-    disconnect(m_glyph, nullptr, this, nullptr);
-    QMapIterator<QtProperty*, QString> it(m_propertyToName);
-    while (it.hasNext()) {
-      m_browser->removeProperty(it.next().key());
-    }
-    m_propertyToName.clear();
-    m_nametoProperty.clear();
+  if (glyph_ == glyph) return;
+  if (glyph_) disconnect(glyph_, nullptr, this, nullptr);
+  glyph_ = glyph;
+  if (glyph_) {
+    connect(glyph_, &Glyph::valueChanged, this, &GlyphParameterController::glyphChanged);
+    connect(glyph_, &QObject::destroyed, this, [this] { setGlyph(nullptr); });
   }
-
-  m_glyph = glyph;
-
-  if (!m_glyph)
-    return;
-
-  connect(glyph, &Glyph::valueChanged, this, &GlyphParameterController::glyphChanged);
-
-  addProperties();
-
+  rebuildForm();
 }
-void GlyphParameterController::glyphChanged(QString name) {
 
+void GlyphParameterController::rebuildForm() {
+  editors_.clear();
+  for (auto* form : {detailsForm_, axesForm_, parametersForm_}) {
+    while (form->rowCount()) form->removeRow(form->rowCount() - 1);
+  }
+  resetAll_->setEnabled(glyph_ != nullptr);
+  if (!glyph_) return;
+
+  const auto* meta = glyph_->metaObject();
+  for (int i = meta->propertyOffset(); i < meta->propertyCount(); ++i) {
+    const auto property = meta->property(i);
+    const QString name = QString::fromLatin1(property.name());
+    if (name == "source" || name == "parameters" || name == "body" || name == "verbatim") continue;
+    addProperty(detailsForm_, name, property.read(glyph_), property.isWritable());
+  }
+  for (const auto& axis : glyph_->font->project.internalParameters()) {
+    if (!axis.visible || glyph_->property(axis.key.toUtf8()).userType() != qMetaTypeId<Glyph::AxisType>()) continue;
+    auto* editor = new AxisEditor(axis, glyph_->parameterRange(axis), this);
+    connect(editor, &AxisEditor::valueEdited, this, [this, key = axis.key](double value, bool continuesDrag) {
+      if (editors_.contains(key) && glyph_->axis(key) != value)
+        glyph_->setPropertyWithUndo(key, QVariant::fromValue(Glyph::AxisType{value}), continuesDrag);
+    });
+    addRow(axesForm_, axis.key, axis.label, editor, [editor](const QVariant& value) {
+      editor->setValue(value.value<Glyph::AxisType>().value);
+    });
+  }
+  for (const auto& [name, param] : glyph_->params) {
+    const auto value = glyph_->property(name.toLatin1());
+    if (value.isValid() && !editors_.contains(name)) addProperty(parametersForm_, name, value, true);
+  }
+}
+
+void GlyphParameterController::addRow(QFormLayout* form, const QString& name, const QString& label,
+                                     QWidget* editor, RefreshEditor refresh) {
+  editor->setObjectName(name);
+  editor->setAccessibleName(label);
+  form->addRow(label, editor);
+  refresh(glyph_->property(name.toLatin1()));
+  editors_.insert(name, std::move(refresh));
+}
+
+void GlyphParameterController::addProperty(QFormLayout* form, const QString& name, const QVariant& value, bool writable) {
+  auto* parent = form->parentWidget();
+  if (writable && value.type() == QVariant::String) {
+    auto* edit = new QLineEdit(parent);
+    connect(edit, &QLineEdit::textEdited, this, [this, name](const QString& text) { editProperty(name, text); });
+    addRow(form, name, name, edit, [edit](const QVariant& v) {
+      if (edit->text() != v.toString()) edit->setText(v.toString());
+    });
+  } else if (writable && value.type() == QVariant::Int) {
+    auto* box = new QSpinBox(parent);
+    box->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+    box->setKeyboardTracking(false);
+    connect(box, qOverload<int>(&QSpinBox::valueChanged), this, [this, name](int n) { editProperty(name, n); });
+    addRow(form, name, name, box, [box](const QVariant& v) { displayNumber(box, v.toInt()); });
+  } else if (writable && value.type() == QVariant::Double) {
+    auto* box = makeNumberBox(parent);
+    connect(box, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this, name](double n) { editProperty(name, n); });
+    addRow(form, name, name, box, [box](const QVariant& v) { displayNumber(box, v.toDouble()); });
+  } else if (writable && value.type() == QVariant::PointF) {
+    auto* field = new QWidget(parent);
+    auto* layout = new QHBoxLayout(field);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto coordinate = [&](const QString& label, auto setter) {
+      auto* box = makeNumberBox(field);
+      box->setPrefix(label + " ");
+      box->setAccessibleName(name + " " + label);
+      layout->addWidget(box);
+      connect(box, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this, name, setter](double n) {
+        if (!editors_.contains(name)) return;
+        auto point = glyph_->property(name.toLatin1()).toPointF();
+        (point.*setter)(n);
+        editProperty(name, point);
+      });
+      return box;
+    };
+    auto* x = coordinate(tr("X"), &QPointF::setX);
+    auto* y = coordinate(tr("Y"), &QPointF::setY);
+    field->setFocusProxy(x);
+    addRow(form, name, name, field, [x, y](const QVariant& v) {
+      displayNumber(x, v.toPointF().x());
+      displayNumber(y, v.toPointF().y());
+    });
+  } else {
+    auto* text = new QLabel(parent);
+    text->setTextFormat(Qt::PlainText);
+    text->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    addRow(form, name, name == "sourceFile" ? tr("Source file") : name, text, [text](const QVariant& v) {
+      text->setText(v.canConvert<QString>() ? v.toString() : QStringLiteral("—"));
+    });
+  }
+}
+
+void GlyphParameterController::glyphChanged(const QString& name) {
   if (name == "source") {
-    QMapIterator<QtProperty*, QString> it(m_propertyToName);
-    while (it.hasNext()) {
-      m_browser->removeProperty(it.next().key());
-    }
-    m_propertyToName.clear();
-    m_nametoProperty.clear();
-    addProperties();
-  }
-  else {
-    auto* prop = m_nametoProperty[name];
-    if (prop) {
-      QVariant val = m_glyph->property(name.toLatin1());
-      int axisTypeId = qMetaTypeId<Glyph::AxisType>();
-      if (val.userType() == axisTypeId) {
-        Glyph::AxisType vv = val.value<Glyph::AxisType>();
-        m_axisManager->setValue(prop, vv.value);
-      }
-      else if (name == "sourceFile") {
-        m_readOnlyManager->setValue(prop, val);
-      }
-      else {
-        m_manager->setValue(prop, val);
-      }
-
-    }
-  }
-
-}
-void GlyphParameterController::slotValueChanged(QtProperty* property, const QVariant& value)
-{
-  if (!m_glyph || !m_propertyToName.contains(property)) return;
-  QString name = m_propertyToName.value(property);
-
-  QVariant oldVariant = m_glyph->property(name.toLatin1());
-
-
-  if (oldVariant.isValid() && oldVariant != value) {
-    int axisTypeId = qMetaTypeId<Glyph::AxisType>();
-    if (oldVariant.userType() == axisTypeId) {    
-      QVariant newVariant = QVariant::fromValue(Glyph::AxisType{ (double)value.toDouble()  });      
-      if (newVariant != oldVariant) {
-        //auto oldValue = oldVariant.value< Glyph::AxisType>();
-        //auto newValue = newVariant.value< Glyph::AxisType>();
-        //std::cout << "oldValue=" << oldValue.value << "newValue=" << newValue.value << std::endl;
-        m_glyph->setPropertyWithUndo(name.toLatin1(), newVariant);
-      }
-    }
-    else {
-      m_glyph->setPropertyWithUndo(name.toLatin1(), value);
-    }
-
-  }
-
-}
-void GlyphParameterController::addProperties()
-{
-  if (!m_glyph)
+    rebuildForm();
     return;
-
-
-
-  const QMetaObject* metaObject = m_glyph->metaObject();
-  QtProperty* subProperty = nullptr;
-
-  for (int idx = metaObject->propertyOffset(); idx < metaObject->propertyCount(); idx++) {
-    QMetaProperty metaProperty = metaObject->property(idx);
-    int type = metaProperty.userType();
-    QString name = metaProperty.name();
-    if (name == "source" || name == "parameters" || name == "body" || name == "verbatim")
-      continue;
-    if (!metaProperty.isWritable()) {
-      subProperty = m_readOnlyManager->addProperty(type, name == "sourceFile" ? tr("Source file") : name);
-      m_readOnlyManager->setValue(subProperty, metaProperty.read(m_glyph));
-    }
-    else if (m_manager->isPropertyTypeSupported(type)) {
-      subProperty = m_manager->addProperty(type, QLatin1String(metaProperty.name()));
-      m_manager->setValue(subProperty, metaProperty.read(m_glyph));
-    }
-    else {
-      subProperty = m_readOnlyManager->addProperty(QVariant::String, name.toLatin1());
-      m_manager->setValue(subProperty, QLatin1String("< Unknown Type >"));
-      // subProperty->setValue(QLatin1String("< Unknown Type >"));
-      subProperty->setEnabled(false);
-    }
-    m_propertyToName[subProperty] = name;
-    m_nametoProperty[name] = subProperty;
-    m_browser->addProperty(subProperty);
   }
+  const auto it = editors_.constFind(name);
+  if (it != editors_.cend()) it.value()(glyph_->property(name.toLatin1()));
+}
 
-  for (auto& [name, param] : m_glyph->params) {
-    QByteArray propname = param.name.toLatin1();
-    QVariant val = m_glyph->property(propname);
-    if (val.isValid()) {
-      QtVariantProperty* subProperty = m_manager->addProperty(val.type(), QLatin1String(propname));
-      if (subProperty) {
-        subProperty->setValue(val);
-        m_propertyToName[subProperty] = param.name;
-        m_nametoProperty[param.name] = subProperty;
-        m_browser->addProperty(subProperty);
-      }
-      
-    }
-  }
+void GlyphParameterController::editProperty(const QString& name, const QVariant& value) {
+  if (editors_.contains(name) && glyph_->property(name.toLatin1()) != value)
+    glyph_->setPropertyWithUndo(name, value);
+}
 
-  QList<QByteArray> dynamicProperties = m_glyph->dynamicPropertyNames();
-  for (int i = 0; i < dynamicProperties.length(); i++) {
-    QByteArray propname = dynamicProperties[i];
-    if (!m_glyph->params.contains(propname)) {
-      QVariant val = m_glyph->property(propname);
-      auto axisTypeId = qMetaTypeId<Glyph::AxisType>();
-      if (val.userType() == axisTypeId) {
-        Glyph::AxisType vv = val.value< Glyph::AxisType>();
-        
-        ProjectParameter descriptor;
-        for (const auto& axis : m_glyph->font->project.internalParameters())
-          if (axis.key == QString::fromUtf8(propname)) descriptor = axis;
-        if (!descriptor.visible) continue;
-        QtProperty* subProperty = m_axisManager->addProperty(descriptor.label);
-        subProperty->setToolTip(QString("Internal parameter • params%1 • default %2\n%3")
-            .arg(descriptor.metaPostIndex).arg(descriptor.defaultValue).arg(descriptor.description));
-        const auto range = m_glyph->parameterRange(descriptor);
-        m_axisManager->setRange(subProperty, range.first, range.second);
-        m_axisManager->setDecimals(subProperty, 2);
-        m_axisManager->setValue(subProperty, vv.value);
-        m_axisManager->setSingleStep(subProperty, descriptor.step);
-        m_axisFactory->setDefaultValue(subProperty, descriptor.defaultValue);
-        m_propertyToName[subProperty] = propname;
-        m_nametoProperty[propname] = subProperty;
-        m_browser->addProperty(subProperty);
-        /*QtVariantProperty* subProperty = m_manager->addProperty(QVariant::Double, QLatin1String(propname));
-        if (subProperty) {
-          subProperty->setValue(vv.value * tatweelRes);
-          m_propertyToName[subProperty] = propname;
-          m_nametoProperty[propname] = subProperty;
-          m_browser->addProperty(subProperty);
-        }*/
-      }
+void GlyphParameterController::resetAxes() {
+  if (!glyph_) return;
+  auto* stack = glyph_->undoStack();
+  bool started = false;
+  for (const auto& axis : glyph_->font->project.internalParameters()) {
+    if (glyph_->axis(axis.key) == axis.defaultValue) continue;
+    if (!started) {
+      stack->beginMacro(resetAll_->text());
+      started = true;
     }
+    glyph_->setPropertyWithUndo(axis.key, QVariant::fromValue(Glyph::AxisType{axis.defaultValue}));
   }
+  if (started) stack->endMacro();
 }

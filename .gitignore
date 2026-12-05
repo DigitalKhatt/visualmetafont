@@ -44,7 +44,6 @@ files/overflows_with_just.csv
 files/quranMedina.pdf
 .vscode/
 CMakeLists.txt.user
-lib/QtPropertyBrowser/qt6/
 fonts/oldmadina/output/
 fonts/digitalkhatt/output
 fonts.code-workspace
