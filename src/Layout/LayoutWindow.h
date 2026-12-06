@@ -138,12 +138,8 @@ class LayoutWindow : public QMainWindow {
                          OriginalPageList originalPages, double emScale,
                          bool sameLine, bool interLine);
   void adjustOverlapping2(LayoutPageList& pages, int lineWidth,
-                          const OriginalPageList& originalPages, double emScale,
-                          bool sameLine, bool interLine);
-  void adjustOverlapping2(LayoutPageList& pages, int lineWidth,
-                          int beginPage, int nbPages, QVector<int>&,
-                          double emScale, std::vector<OverlapResult>& result,
-                          bool sameLine, bool interLine);
+                          const OriginalPageList& originalPages, double emScale);
+  void highlightPageCollisions(LayoutPage& page, double emScale);
   void applyDirectedForceLayout(LayoutPageList& pages,
                                 OriginalPageList originalPages, int lineWidth,
                                 int beginPage, int nbPages, double emScale);

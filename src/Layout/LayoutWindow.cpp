@@ -1484,8 +1484,7 @@ bool LayoutWindow::exportpdf() {
   }
 
   if (this->applyCollisionDetection) {
-    adjustOverlapping2(pages, lineWidth, originalPages, scale,
-                       true, true);
+    adjustOverlapping2(pages, lineWidth, originalPages, scale);
   }
 
   int margin = 0;
@@ -2179,8 +2178,7 @@ void LayoutWindow::saveCollision() {
                    result.pages.size(), scale);
   }
 
-  adjustOverlapping2(result.pages, lineWidth, result.originalPages, scale, true,
-                     true);
+  adjustOverlapping2(result.pages, lineWidth, result.originalPages, scale);
 
   auto t3 = std::chrono::high_resolution_clock::now();
 
@@ -2217,8 +2215,7 @@ bool LayoutWindow::generateMushaf(bool isHTML) {
   }
 
   if (this->applyCollisionDetection) {
-    adjustOverlapping2(result.pages, lineWidth, result.originalPages, scale,
-                       true, true);
+    adjustOverlapping2(result.pages, lineWidth, result.originalPages, scale);
   }
 
   auto path = m_font->filePath();
@@ -3202,8 +3199,7 @@ void LayoutWindow::findOverflows(bool overfull) {
   }
 
   if (this->applyCollisionDetection) {
-    adjustOverlapping2(result.pages, lineWidth, result.originalPages, scale,
-                       true, true);
+    adjustOverlapping2(result.pages, lineWidth, result.originalPages, scale);
   }
 
   struct Line {
@@ -3548,8 +3544,6 @@ void LayoutWindow::executeRunText(bool newFace, int refresh) {
       HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS,
       getJustOption(), mushafLayouts->currentText().toStdString(), corpusPage);
 
-  QVector<int> set;
-
   LayoutPageList pages = {LayoutPage(page.begin(), page.end())};
 
   OriginalPageList originalPages = {toOriginalPage(lines)};
@@ -3559,8 +3553,7 @@ void LayoutWindow::executeRunText(bool newFace, int refresh) {
   }
 
   if (this->applyCollisionDetection) {
-    std::vector<OverlapResult> result;
-    adjustOverlapping2(pages, lineWidth, 0, 1, set, scale, result, true, true);
+    highlightPageCollisions(pages.front(), scale);
   }
 
   page.clear();
