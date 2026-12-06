@@ -17,7 +17,5 @@
     <file>images/downloadpdf.png</file>
     <file>images/opentype.jpg</file>
     <file>quran-data.sqlite</file>
-    <file>images/surahframe.svg</file>
-    <file>fonts/surahs.svg</file>    
   </qresource>
 </RCC>

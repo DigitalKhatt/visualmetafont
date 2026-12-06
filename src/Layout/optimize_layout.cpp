@@ -10,17 +10,13 @@
 #include "Layout/PlacementPipeline.h"
 #include <digitalkhatt/layout/ViolationReportContext.h>
 #include <unordered_set>
-#if defined(ENABLE_PDF_GENERATION)
 #include <QDir>
 #include <QFileInfo>
 #include <QDebug>
 #include "Pdf/ViolationReportWriter.h"
-#endif
 
 void LayoutWindow::optimizeLayout(LayoutPageList& pages, const OriginalPageList& originalPages,
     int beginPage, int nbPages, double emScale) {
-  (void)originalPages;
-#if defined(ENABLE_PDF_GENERATION)
   bool report = m_solverParams.toggles.reportViolations;
   ViolationReportWriter writer;
   QString base;
@@ -53,13 +49,9 @@ void LayoutWindow::optimizeLayout(LayoutPageList& pages, const OriginalPageList&
     report = writer.start((base + ".pdf").toStdString(), (base + ".csv").toStdString(), m_solverParams);
     if (!report) qWarning() << "XPBD violation report could not be started" << base;
   }
-#else
-  const bool report = false;
-#endif
   digitalkhatt::layout::PlacementPipeline pipeline(*m_otlayout, emScale);
   for (int p = beginPage; p < beginPage + nbPages; ++p) {
     auto solved = pipeline.solve(pages[p], m_solverParams, true, report);
-#if defined(ENABLE_PDF_GENERATION)
     if (!report) continue;
     std::unordered_set<const digitalkhatt::layout::GlyphInstance*> members;
     for (const auto& line : solved.glyphs)
@@ -88,9 +80,7 @@ void LayoutWindow::optimizeLayout(LayoutPageList& pages, const OriginalPageList&
       }
     }
     if (!writer.appendPage(page)) qWarning() << "XPBD report page could not be collected" << p + 1;
-#endif
   }
-#if defined(ENABLE_PDF_GENERATION)
   if (report) {
     if (!writer.finish()) qWarning() << "XPBD violation report could not be written" << base;
     auto summary = writer.summaryEntries();
@@ -104,5 +94,4 @@ void LayoutWindow::optimizeLayout(LayoutPageList& pages, const OriginalPageList&
     if (!writer.writeWeb(summary, (base + ".html").toStdString(), summaryNotes))
       qWarning() << "XPBD web violation report could not be written" << base;
   }
-#endif
 }

@@ -1,7 +1,6 @@
 #include "LayoutWindow.h"
 
 #include <QFileInfo>
-#include <QPageLayout>
 #include <QThread>
 
 #include <algorithm>
@@ -11,9 +10,7 @@
 #include "Layout/SaveCollision.h"
 #include "font.hpp"
 
-#if defined(ENABLE_PDF_GENERATION)
-#include "Pdf/quranpdfwriter.h"
-#endif
+#include "Pdf/MushafPdfExport.h"
 
 namespace {
 using namespace digitalkhatt::layout;
@@ -78,15 +75,20 @@ std::vector<PageFindings> scanCollisionPages(OtLayout& layout, LayoutPageList& p
 
 void LayoutWindow::adjustOverlapping2(LayoutPageList& pages, int lineWidth,
                                       const OriginalPageList& originalPages, double emScale) {
-  QPageSize pageSize{{90.2, 147.5}, QPageSize::Millimeter, "MedianQuranBook"};
-  QPageLayout pageLayout{pageSize, QPageLayout::Portrait,
-                         QMarginsF(0, 0, 0, 0)};
-
   const auto findings = scanCollisionPages(*m_otlayout, pages, m_solverParams, emScale);
   QVector<OverlapResult> overlaps;
   for (const auto& page : findings) overlaps += page.overlaps;
   generateOverlapLookups(pages, originalPages, overlaps);
 
+  std::vector<int> surahsBeforePage;
+  surahsBeforePage.reserve(pages.size());
+  int surahsBefore = 0;
+  for (const auto& page : pages) {
+    surahsBeforePage.push_back(surahsBefore);
+    surahsBefore += std::count_if(page.begin(), page.end(),
+                                  [](const auto& line) { return line.type == LineType::Sura; });
+  }
+  std::vector<MushafPdfPageNumber> pageNumbers;
   LayoutPageList newpages;
   OriginalPageList neworiginalPages;
 
@@ -98,6 +100,7 @@ void LayoutWindow::adjustOverlapping2(LayoutPageList& pages, int lineWidth,
     // ADD page number
 
     int pageNumber = pIndex + 1;
+    pageNumbers.push_back({pageNumber, surahsBeforePage[pIndex]});
     int digits[] = {-1, -1, -1};
 
     if (pageNumber < 10) {
@@ -148,17 +151,17 @@ void LayoutWindow::adjustOverlapping2(LayoutPageList& pages, int lineWidth,
     auto& gg = neworiginalPages.back();
     gg.push_back(QString::number(pageNumber).toStdU16String());
   }
-#if defined(ENABLE_PDF_GENERATION)
-  auto path = m_font->filePath();
-  QFileInfo fileInfo = QFileInfo(path);
-  QString outputFileName = fileInfo.path() + "/output/overlapping.pdf";
-  QuranPdfWriter allquran_overlapping(outputFileName, m_otlayout);
-  allquran_overlapping.setPageLayout(pageLayout);
-  allquran_overlapping.setResolution(4800 << OtLayout::SCALEBY);
-
-  allquran_overlapping.generateQuranPages(newpages, lineWidth, neworiginalPages,
-                                          emScale);
-#endif
+  if (newpages.empty()) {
+    newpages.emplace_back();
+    neworiginalPages.emplace_back();
+  }
+  const QFileInfo fileInfo(m_font->filePath());
+  digitalkhatt::pdf::MushafPdfWriter::Options options;
+  options.output = (fileInfo.path() + "/output/overlapping.pdf").toStdString();
+  options.pageHeightMM = 147.5;
+  options.textWidth = lineWidth;
+  options.notice = false;
+  exportMushafPdf(*m_otlayout, std::move(options), newpages, neworiginalPages, this, pageNumbers);
 }
 
 void LayoutWindow::highlightPageCollisions(LayoutPage& page, double emScale) {

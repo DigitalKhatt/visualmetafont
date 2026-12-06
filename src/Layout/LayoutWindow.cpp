@@ -44,14 +44,11 @@
 #include "automedina/automedina.h"
 #include "qpoint.h"
 
-#if defined(ENABLE_PDF_GENERATION)
-#include "Pdf/quranpdfwriter.h"
-#endif
+#include "Pdf/MushafPdfExport.h"
 
 #include <Subtable.h>
 #include <math.h>
 
-#include <QPrinter>
 #include <QtSvg/QSvgGenerator>
 #include <chrono>
 #include <iostream>
@@ -62,7 +59,6 @@
 
 #include "Export/ExportToHTML.h"
 #include "Export/GenerateLayout.h"
-#include "Pdf/quranpdfwriterpdfhummus.h"
 #include "gllobal_strings.h"
 #include "to_opentype.h"
 
@@ -571,7 +567,6 @@ void LayoutWindow::createActions() {
   // addPointButton->setCheckable(true);
   // addPointButton->setIcon(QIcon(":/images/curve.svg"));
 
-#if defined(ENABLE_PDF_GENERATION)
   const QIcon exportPdfIcon =
       QIcon::fromTheme("document-save", QIcon(":/images/downloadpdf.png"));
   QAction* exportPDFAct =
@@ -600,7 +595,6 @@ void LayoutWindow::createActions() {
   fileMenu->addAction(action);
   fileToolBar->addAction(action);
   fileToolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-#endif
 
   QIcon genMedinaIcon =
       QIcon::fromTheme("document-save", QIcon(":/images/save.png"));
@@ -1531,51 +1525,18 @@ bool LayoutWindow::exportpdf() {
     }
   }
 
-  /*
-  QPageSize pageSize{ { 90.2,144.5 },QPageSize::Millimeter, "MedianQuranBook" };
-  QPageLayout pageLayout{ pageSize , QPageLayout::Portrait,QMarginsF(0, 0, 0, 0)
-  };
+  const double width = (cropBox.urx - cropBox.llx) / std::pow(2, OtLayout::SCALEBY) + margin;
+  const double height = (cropBox.ury - cropBox.lly) / std::pow(2, OtLayout::SCALEBY) + margin;
+  const QFileInfo fileInfo(m_font->filePath());
 
-  QuranPdfWriter quranWriter("quran.pdf", m_otlayout);
-  quranWriter.setPageLayout(pageLayout);
-  quranWriter.setResolution(4800 << OtLayout::SCALEBY);*/
-
-  qreal width =
-      ((cropBox.urx - cropBox.llx)) / std::pow(2, OtLayout::SCALEBY) + margin;
-  qreal height =
-      ((cropBox.ury - cropBox.lly)) / std::pow(2, OtLayout::SCALEBY) + margin;
-
-  QPageSize pageSize{{(width * 72. / 4800), (height * 72. / 4800)},
-                     QPageSize::Point,
-                     "MedianQuranBook"};
-  QPageLayout pageLayout{pageSize, QPageLayout::Portrait,
-                         QMarginsF(0, 0, 0, 0)};
-
-  // auto rec = pageLayout.fullRectPixels(4800 << OtLayout::SCALEBY);
-#if defined(ENABLE_PDF_GENERATION)
-  auto path = m_font->filePath();
-  QFileInfo fileInfo = QFileInfo(path);
-  QString outputFileName = fileInfo.path() + "/output/quran.pdf";
-  /*QuranPdfWriter quranWriter(outputFileName, m_otlayout);
-  quranWriter.setPageLayout(pageLayout);
-  quranWriter.setResolution(4800 << OtLayout::SCALEBY);
-
-  quranWriter.generateQuranPages(
-      pages, -cropBox.llx + ((int)(margin / 2) << OtLayout::SCALEBY),
-      originalPages, scale, 0);*/
-
-  QuranPdfWriterPdfHummus::Options opts;
-  opts.outputPath = outputFileName;
-  opts.pageSize = pageSize;
-  opts.addNoticePage = false;
-
-  QuranPdfWriterPdfHummus writer(opts, m_otlayout);
-
-  writer.generateQuranPages(pages, -cropBox.llx + ((int)(margin / 2) << OtLayout::SCALEBY), originalPages, scale, 0);
-
-#endif
-
-  return true;
+  digitalkhatt::pdf::MushafPdfWriter::Options options;
+  options.output = (fileInfo.path() + "/output/quran.pdf").toStdString();
+  options.pageWidthMM = width * 25.4 / 4800;
+  options.pageHeightMM = height * 25.4 / 4800;
+  options.textWidth = static_cast<int>(-cropBox.llx) + ((margin / 2) << OtLayout::SCALEBY);
+  options.margin = 0;
+  options.notice = false;
+  return exportMushafPdf(*m_otlayout, std::move(options), pages, originalPages, this);
 }
 
 LayoutPages LayoutWindow::shapeMushaf(double scale, int pageWidth, OtLayout* layout,
@@ -2238,20 +2199,11 @@ bool LayoutWindow::generateMushaf(bool isHTML) {
         qWarning() << "Cannot save Mushaf command-line settings:" << snapshot.errorString();
     } else
       qWarning() << "Cannot serialize Mushaf command-line settings";
-#if defined(ENABLE_PDF_GENERATION)
-    QuranPdfWriterPdfHummus::Options opts;
-    opts.outputPath = fileInfo.path() + "/output/mushaf.pdf";
-    opts.pageLayout = m_otlayout->pageLayout();
-    opts.addNoticePage = true;
-    QuranPdfWriterPdfHummus writer(opts, m_otlayout);
-    if (!writer.generateQuranPages(result.pages, lineWidth, result.originalPages, scale,
-        m_otlayout->pageLayout().leftMargin << OtLayout::SCALEBY)) {
-      QMessageBox::critical(this, tr("Mushaf export failed"), tr("Could not generate the PDF. "
-          "Check the page layout, including the bottom margin, and the application log."));
+    digitalkhatt::pdf::MushafPdfWriter::Options options;
+    options.output = (fileInfo.path() + "/output/mushaf.pdf").toStdString();
+    options.pageLayout = m_otlayout->pageLayout();
+    if (!exportMushafPdf(*m_otlayout, std::move(options), result.pages, result.originalPages, this))
       return false;
-    }
-
-#endif
   } else {
     ExportToHTML extohtml{m_otlayout};
 
@@ -2346,22 +2298,12 @@ bool LayoutWindow::generateAllQuranTexBreaking() {
                       true);
   }
 
-#if defined(ENABLE_PDF_GENERATION)
   const QFileInfo fileInfo(m_font->filePath());
-  QuranPdfWriterPdfHummus::Options options;
-  options.outputPath = fileInfo.path() + "/output/allquran.pdf";
+  digitalkhatt::pdf::MushafPdfWriter::Options options;
+  options.output = (fileInfo.path() + "/output/allquran.pdf").toStdString();
   options.pageLayout = m_otlayout->pageLayout();
-  options.addNoticePage = false;
-  QuranPdfWriterPdfHummus writer(options, m_otlayout);
-  if (!writer.generateQuranPages(pages.pages, lineWidth, pages.originalPages, scale,
-      m_otlayout->pageLayout().leftMargin << OtLayout::SCALEBY)) {
-    QMessageBox::critical(this, tr("Mushaf export failed"), tr("Could not generate the PDF. "
-        "Check the page layout, including the bottom margin, and the application log."));
-    return false;
-  }
-
-#endif
-  return true;
+  options.notice = false;
+  return exportMushafPdf(*m_otlayout, std::move(options), pages.pages, pages.originalPages, this);
 }
 
 void LayoutWindow::loadLookupFile(QString fileName) {

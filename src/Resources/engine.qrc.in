@@ -6,5 +6,6 @@
     <file alias="metafont/vmf.mp">@engine_resource_path@/metafont/vmf.mp</file>
     <file alias="fonts/icomoon.ttf">@engine_resource_path@/fonts/icomoon.ttf</file>
     <file alias="fonts/surahCodes.json">@engine_resource_path@/fonts/surahCodes.json</file>
+    <file alias="images/surahframe.pdf">@engine_resource_path@/images/surahframe.pdf</file>
   </qresource>
 </RCC>

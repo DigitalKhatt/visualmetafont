@@ -18,6 +18,7 @@
 #include "qurantext/quran.h"
 // #include <QGLWidget>
 
+#include <algorithm>
 #include <vector>
 
 #include "GlyphItem.h"
@@ -27,14 +28,11 @@
 #include "automedina/automedina.h"
 #include "qpoint.h"
 
-#if defined(ENABLE_PDF_GENERATION)
-#include "Pdf/quranpdfwriter.h"
-#endif
+#include "Pdf/MushafPdfExport.h"
 
 #include <Subtable.h>
 #include <math.h>
 
-#include <QPrinter>
 #include <chrono>
 #include <iostream>
 #include <set>
@@ -50,12 +48,6 @@ void LayoutWindow::adjustOverlapping(LayoutPageList& pages,
                                      OriginalPageList originalPages,
                                      double emScale, bool sameLine,
                                      bool interLine) {
-  // QPageSize pageSize{ { 90.2,144.5 },QPageSize::Millimeter, "MedianQuranBook"
-  // };
-  QPageSize pageSize{{90.2, 147.5}, QPageSize::Millimeter, "MedianQuranBook"};
-  QPageLayout pageLayout{pageSize, QPageLayout::Portrait,
-                         QMarginsF(0, 0, 0, 0)};
-
   int totalpageNb = pages.size();
 
   int nbthreads = 12;
@@ -136,6 +128,15 @@ void LayoutWindow::adjustOverlapping(LayoutPageList& pages,
 
   generateOverlapLookups(pages, originalPages, overlapResult);
 
+  std::vector<int> surahsBeforePage;
+  surahsBeforePage.reserve(pages.size());
+  int surahsBefore = 0;
+  for (const auto& page : pages) {
+    surahsBeforePage.push_back(surahsBefore);
+    surahsBefore += std::count_if(page.begin(), page.end(),
+                                  [](const auto& line) { return line.type == LineType::Sura; });
+  }
+  std::vector<MushafPdfPageNumber> pageNumbers;
   LayoutPageList newpages;
   OriginalPageList neworiginalPages;
 
@@ -147,6 +148,7 @@ void LayoutWindow::adjustOverlapping(LayoutPageList& pages,
       // ADD page number
 
       int pageNumber = pIndex + 1;
+      pageNumbers.push_back({pageNumber, surahsBeforePage[pIndex]});
       int digits[] = {-1, -1, -1};
 
       if (pageNumber < 10) {
@@ -196,20 +198,19 @@ void LayoutWindow::adjustOverlapping(LayoutPageList& pages,
       auto& gg = neworiginalPages.back();
       gg.push_back(QString::number(pageNumber).toStdU16String());
     }
-
-    delete t;
   }
-#if defined(ENABLE_PDF_GENERATION)
-  auto path = m_font->filePath();
-  QFileInfo fileInfo = QFileInfo(path);
-  QString outputFileName = fileInfo.path() + "/output/overlapping.pdf";
-  QuranPdfWriter allquran_overlapping(outputFileName, m_otlayout);
-  allquran_overlapping.setPageLayout(pageLayout);
-  allquran_overlapping.setResolution(4800 << OtLayout::SCALEBY);
-
-  allquran_overlapping.generateQuranPages(newpages, lineWidth, neworiginalPages,
-                                          emScale);
-#endif
+  if (newpages.empty()) {
+    newpages.emplace_back();
+    neworiginalPages.emplace_back();
+  }
+  const QFileInfo fileInfo(m_font->filePath());
+  digitalkhatt::pdf::MushafPdfWriter::Options options;
+  options.output = (fileInfo.path() + "/output/overlapping.pdf").toStdString();
+  options.pageHeightMM = 147.5;
+  options.textWidth = lineWidth;
+  options.notice = false;
+  exportMushafPdf(*m_otlayout, std::move(options), newpages, neworiginalPages, this, pageNumbers);
+  for (auto* indices : overlappages) delete indices;
 }
 // taken from Qt qt/src/gui/graphicsview/qgraphicsitem.cpp
 static QPainterPath qt_graphicsItem_shapeFromPath(const QPainterPath& path,

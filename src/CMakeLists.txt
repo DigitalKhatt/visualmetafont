@@ -2,12 +2,6 @@ cmake_minimum_required(VERSION 3.15.0 FATAL_ERROR)
 
 project(visualmetafont CXX)
 
-if (NOT EMSCRIPTEN)
-  find_package(ZLIB REQUIRED)
-#  find_package(PNG REQUIRED)
-#  find_package(Freetype REQUIRED)
-endif()
-
 find_package(FLEX REQUIRED)
 find_package(BISON REQUIRED)
 if(NOT TARGET Clipper2::Clipper2)
@@ -43,7 +37,7 @@ set(VMF_SL vmfsl)
 
 if (NOT EMSCRIPTEN)
 
-  find_package(Qt5 COMPONENTS Core OpenGL Svg PrintSupport Widgets Sql REQUIRED)
+  find_package(Qt5 COMPONENTS Core OpenGL Svg Widgets Sql REQUIRED)
 
 else()
   set(Qt5_DIR "${QTBuild}/lib/cmake/Qt5")
@@ -53,14 +47,13 @@ else()
   set(Qt5OpenGL_DIR "${QTBuild}/lib/cmake/Qt5OpenGL")
   set(Qt5QML_DIR "${QTBuild}/lib/cmake/Qt5QML")
   set(Qt5Svg_DIR "${QTBuild}/lib/cmake/QT5Svg")
-  set(Qt5PrintSupport_DIR "${QTBuild}/lib/cmake/Qt5PrintSupport")
   set(Qt5Network_DIR "${QTBuild}/lib/cmake/Qt5Network")
   set(Qt5EventDispatcherSupport_DIR "${QTBuild}/lib/cmake/Qt5EventDispatcherSupport")
   set(Qt5FontDatabaseSupport_DIR "${QTBuild}/lib/cmake/Qt5FontDatabaseSupport")
   set(Qt5Zlib_DIR "${QTBuild}/lib/cmake/Qt5Zlib")
   set(Qt5EglSupport_DIR "${QTBuild}/lib/cmake/Qt5EglSupport")
 
-  find_package(Qt5 COMPONENTS Core OpenGL Svg PrintSupport Widgets EventDispatcherSupport FontDatabaseSupport Zlib REQUIRED)
+  find_package(Qt5 COMPONENTS Core OpenGL Svg Widgets EventDispatcherSupport FontDatabaseSupport Zlib REQUIRED)
 
   get_target_property(
     linked_libs
@@ -137,18 +130,12 @@ set(LayoutWindow
   )
 source_group("Layout" FILES ${LayoutWindow})
 
-if(ENABLE_PDF_GENERATION)
 set(Pdf
-  Pdf/qpdf.cpp
-  Pdf/qpdf.h
-  Pdf/quranpdfwriter.cpp
-  Pdf/quranpdfwriter.h
-  Pdf/quranpdfwriterpdfhummus.h
-  Pdf/quranpdfwriterpdfhummus.cpp
+  Pdf/MushafPdfExport.cpp
+  Pdf/MushafPdfExport.h
   Pdf/ViolationReportWriter.h
   Pdf/ViolationReportWriter.cpp
   )
-endif()
 
 source_group("Pdf" FILES ${Pdf})
 
@@ -345,10 +332,6 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE HB_NO_PRAGMA_GCC_DIAGNOSTIC_E
 target_compile_definitions(${LUATEX_NAME} PRIVATE HB_NO_PRAGMA_GCC_DIAGNOSTIC_ERROR COMPILING_DLL)
 
 
-if(ENABLE_PDF_GENERATION)
-target_compile_definitions(${PROJECT_NAME} PRIVATE ENABLE_PDF_GENERATION)
-endif()
-
 if (QT_SHARED_BUILD)
 target_compile_definitions(${PROJECT_NAME} PRIVATE QT_SHARED_BUILD)
 else()
@@ -375,19 +358,17 @@ target_link_libraries(${LUATEX_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Wl,--excl
 if (NOT EMSCRIPTEN)
   # Link with other targets.
   target_link_libraries(${PROJECT_NAME} PUBLIC digitalkhatt_otlayout PRIVATE
-    Qt5::Core Qt5::CorePrivate Qt5::GuiPrivate Qt5::Gui Qt5::Svg Qt5::PrintSupport Qt5::Widgets Qt5::Sql
+    Qt5::Core Qt5::Gui Qt5::Svg Qt5::Widgets Qt5::Sql
     ${QT_STATIC_PLUGINS}
-    ZLIB::ZLIB
     Clipper2::Clipper2
     #GJK-EPA
-    PDFHummus::PDFWriter
     digitalkhatt::pdf
     digitalkhatt_layout_export
   )
 
 else()
   target_link_libraries(${PROJECT_NAME} PUBLIC digitalkhatt_otlayout digitalkhatt_layout_export
-    Qt5::Core Qt5::CorePrivate Qt5::GuiPrivate Qt5::Gui Qt5::Svg Qt5::PrintSupport Qt5::Widgets
+    Qt5::Core Qt5::Gui Qt5::Svg Qt5::Widgets
     Qt5::QJpegPlugin
     Qt5::QSvgPlugin
     Qt5::QSvgIconPlugin

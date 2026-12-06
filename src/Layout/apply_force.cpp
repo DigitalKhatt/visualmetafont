@@ -43,15 +43,10 @@
 
 #include <vector>
 
-#if defined(ENABLE_PDF_GENERATION)
-#include "Pdf/quranpdfwriter.h"
-#endif
-
 #include "Export/ExportToHTML.h"
 #include "Export/GenerateLayout.h"
 
 #include <iostream>
-#include <QPrinter>
 
 #include <math.h> 
 

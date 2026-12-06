@@ -28,14 +28,10 @@
 #include "automedina/automedina.h"
 #include "qpoint.h"
 
-#if defined(ENABLE_PDF_GENERATION)
-#include "Pdf/quranpdfwriter.h"
-#endif
-
 #include <Subtable.h>
 #include <math.h>
 
-#include <QPrinter>
+#include <QPdfWriter>
 #include <chrono>
 #include <iostream>
 #include <set>
