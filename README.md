@@ -52,28 +52,23 @@ the font against that installation.
 
 ## Precomputed layout formats
 
-**Generate Layout Info** offers **Both formats** (the initial selection),
-**Whole glyphs (no app interpolation)**, or **Interpolated glyphs**. The selection
-is saved between sessions. Files are written under the font project's `output/`:
+**Generate Layout Info** writes these files under the font project's `output/`:
 
-- `<font>Layout.bin`: DKLY v3, with interpolation masters and all three axes.
 - `<font>Layout.variants.bin`: DKLY v4, with each distinct whole-glyph outline
   and direct variant IDs.
-- `<font>Layout.json`: the existing layout information, exported in every mode.
+- `<font>Layout.variants.bin.json`: the source text, line baselines and glyph names.
+- `<font>.json`: the existing JSON layout information.
 
-Both binary formats use the same shaped and Force-optimized layout and the
-current justification, Tajweed and line spacing settings. V4 generation stays
-in the GUI exporter: it obtains each actual parameterized `GlyphVis` through
-`OtLayout::getGlyph` and writes its MetaPost contours directly as float32.
-All glyph parameters are included in variant identity, without v3 axis rounding.
-There is no interpolation at export time or in the app. Placement/line metadata
-uses the same writer for both formats. Python is not needed.
+The binary and JSON use the current justification, Force, Tajweed and line
+spacing settings. The shared v4 writer obtains each parameterized `GlyphVis`
+through `OtLayout::getGlyph` and writes its MetaPost contours directly as
+float32. Variant identity includes all glyph parameters.
 
 Direct MetaPost outlines can differ from the interpolated masters in v3 and
 from v4 files made with the older standalone converter. Regenerate through the
 GUI to use the direct outlines.
 
-[DKLY v4 format documentation](https://github.com/DigitalKhatt/libdigitalkhatt/blob/master/tools/bake_layout_variants.md)
+[DKLY v4 format documentation](https://github.com/DigitalKhatt/libdigitalkhatt/blob/master/tools/whole_glyph_layout.md)
 
 ## Line spacing for precomputed layouts
 

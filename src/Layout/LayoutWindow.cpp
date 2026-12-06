@@ -1597,30 +1597,6 @@ LayoutPages LayoutWindow::shapeMushaf(double scale, int pageWidth, OtLayout* lay
   return result;
 }
 bool LayoutWindow::generateLayoutInfo() {
-  QSettings settings;
-  QDialog dialog(this);
-  dialog.setWindowTitle(tr("Generate Layout Info"));
-  QVBoxLayout controls(&dialog);
-  QLabel description(tr("Choose the binary layout format. Both formats use the current "
-                        "justification, Force, Tajweed and line spacing settings."), &dialog);
-  description.setWordWrap(true);
-  controls.addWidget(&description);
-  QComboBox formats(&dialog);
-  formats.addItem(tr("Both formats"), static_cast<int>(GenerateLayout::BinaryFormat::Both));
-  formats.addItem(tr("Whole glyphs (no app interpolation)"), static_cast<int>(GenerateLayout::BinaryFormat::WholeGlyphs));
-  formats.addItem(tr("Interpolated glyphs"), static_cast<int>(GenerateLayout::BinaryFormat::Interpolated));
-  const auto saved = settings.value("Layout/BinaryFormat", static_cast<int>(GenerateLayout::BinaryFormat::Both)).toInt();
-  const auto index = formats.findData(saved);
-  formats.setCurrentIndex(index >= 0 ? index : 0);
-  controls.addWidget(&formats);
-  QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-  connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-  connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-  controls.addWidget(&buttons);
-  if (dialog.exec() != QDialog::Accepted) return false;
-  const auto format = static_cast<GenerateLayout::BinaryFormat>(formats.currentData().toInt());
-  settings.setValue("Layout/BinaryFormat", static_cast<int>(format));
-
   try {
     const double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
     const int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
@@ -1631,7 +1607,7 @@ bool LayoutWindow::generateLayoutInfo() {
                      result.pages.size(), scale);
     }
     GenerateLayout generateLayout{m_otlayout, result};
-    generateLayout.generateLayoutBinary(lineWidth, scale, format);
+    generateLayout.generateLayoutBinary();
     generateLayout.generateLayoutJson(lineWidth, scale);
     const QFileInfo projectFile(QString::fromStdString(m_otlayout->font->projectFile().string()));
     statusBar()->showMessage(tr("Layout info exported to %1/output").arg(projectFile.path()), 10000);
