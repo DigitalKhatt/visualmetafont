@@ -5,16 +5,22 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QOperatingSystemVersion>
+#include <QPainter>
+#include <QProxyStyle>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStyleOption>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtMath>
 
 #include <algorithm>
 #include <cmath>
@@ -192,12 +198,55 @@ void addNote(QWidget* parent, const QString& text) {
   static_cast<QVBoxLayout*>(parent->layout())->addWidget(note);
 }
 
+class ConstraintGroupStyle final : public QProxyStyle {
+ public:
+  using QProxyStyle::QProxyStyle;
+
+  SubControl hitTestComplexControl(ComplexControl control, const QStyleOptionComplex* option,
+                                   const QPoint& pos, const QWidget* widget) const override {
+    if (control == CC_GroupBox) {
+      return subControlRect(control, option, SC_GroupBoxCheckBox, widget).contains(pos)
+                 ? SC_GroupBoxCheckBox : SC_None;
+    }
+    return QProxyStyle::hitTestComplexControl(control, option, pos, widget);
+  }
+
+#if defined(Q_OS_MACOS) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+  void drawPrimitive(PrimitiveElement element, const QStyleOption* option,
+                     QPainter* painter, const QWidget* widget) const override {
+    const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option);
+    if (element != PE_IndicatorCheckBox || !button ||
+        !baseStyle()->inherits("QMacStyle") || QOperatingSystemVersion::current().majorVersion() < 27) {
+      QProxyStyle::drawPrimitive(element, option, painter, widget);
+      return;
+    }
+    if (button->rect.isEmpty()) return;
+
+    // AppKit paints this native indicator in local coordinates on macOS 27.
+    QStyleOptionButton local(*button);
+    local.rect.moveTo(0, 0);
+    const qreal scale = painter->device()->devicePixelRatioF();
+    QImage image(qCeil(local.rect.width() * scale), qCeil(local.rect.height() * scale),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(scale);
+    image.fill(Qt::transparent);
+    QPainter imagePainter(&image);
+    QProxyStyle::drawPrimitive(element, &local, &imagePainter, widget);
+    imagePainter.end();
+    painter->drawImage(button->rect.topLeft(), image);
+  }
+#endif
+};
+
 struct ConstraintForm { QGroupBox* box; QFormLayout* form; };
 ConstraintForm addConstraint(QWidget* parent, const QString& title, QSettings& settings,
     const QString& key, bool& enabled, SolverParametersWidget* owner, Changed changed) {
   const QString fullKey = settingKey(key);
   enabled = settings.value(fullKey, enabled).toBool();
   auto* box = new QGroupBox(title, parent);
+  auto* style = new ConstraintGroupStyle(box->style()->objectName());
+  style->setParent(box);
+  box->setStyle(style);
   box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   box->setObjectName(key);
   box->setCheckable(true);
