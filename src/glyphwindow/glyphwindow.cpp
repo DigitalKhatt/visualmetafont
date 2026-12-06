@@ -744,16 +744,41 @@ void GlyphWindow::createActions() {
   pointerToolbar->addWidget(linePointerButton);
   // pointerToolbar->addWidget(addPointButton);
 
-  auto* penStrokeButton = new QPushButton("Pen Stroke Editor");
-  pointerToolbar->addWidget(penStrokeButton);
-  connect(penStrokeButton, &QPushButton::clicked, this, [this]() {
+  auto* penStrokeButton = new QPushButton(tr("Pen Stroke Editor"), this);
+  penStrokeButton->setObjectName(QStringLiteral("penStrokeEditorButton"));
+  auto updatePenStrokeButton = [penStrokeButton](bool supported) {
+    penStrokeButton->setEnabled(supported);
+    penStrokeButton->setToolTip(supported ? QString() :
+        tr("Requires the pen_stroke and find_outlines macros provided by plain_ex.mp."));
+  };
+  updatePenStrokeButton(glyph->font->supportsPenStrokes());
+  connect(glyph->font, &Font::penStrokeSupportChanged, penStrokeButton, updatePenStrokeButton);
+  using StrokeEditor = nibenvelope::PenStrokeEditor;
+  auto openStrokeEditor = [this](StrokeEditor::Mode mode, const QString& title) {
     QDialog dlg(this);
+    dlg.setWindowTitle(title);
     auto* layout = new QVBoxLayout(&dlg);
-    auto* editor = new nibenvelope::PenStrokeEditor(glyph->font, this);
-    layout->addWidget(editor);
+    const auto pictures = mode == StrokeEditor::Mode::Raster && glyph->pictureNames.contains(QStringLiteral("rasterTrajectory"))
+        ? glyph->renderedPictures() : nullptr;
+    layout->addWidget(new StrokeEditor(glyph->font, &dlg, mode, pictures ? pictures->picture("rasterTrajectory") : nullptr,
+                                      pictures ? pictures->picture("rasterNib") : nullptr));
     dlg.resize(1000, 700);
     dlg.exec();
+  };
+  connect(penStrokeButton, &QPushButton::clicked, this, [openStrokeEditor, penStrokeButton]() {
+    openStrokeEditor(StrokeEditor::Mode::MetaPost, penStrokeButton->text());
   });
+  auto* rasterStrokeButton = new QPushButton(tr("Raster Pen Stroke Editor"), this);
+  rasterStrokeButton->setObjectName(QStringLiteral("rasterPenStrokeEditorButton"));
+  rasterStrokeButton->setToolTip(tr("Sweep a rotating nib along a path and fit cubic contours to the ink."));
+  connect(rasterStrokeButton, &QPushButton::clicked, this, [openStrokeEditor, rasterStrokeButton]() {
+    openStrokeEditor(StrokeEditor::Mode::Raster, rasterStrokeButton->text());
+  });
+  constexpr bool showPenStrokeEditors = false;
+  for (auto* button : {penStrokeButton, rasterStrokeButton}) {
+    if constexpr (showPenStrokeEditors) pointerToolbar->addWidget(button);
+    else button->hide();
+  }
 
   windowMenu = menuBar()->addMenu(tr("&Window"));
   connect(windowMenu, &QMenu::aboutToShow, this, &GlyphWindow::updateWindowMenu);

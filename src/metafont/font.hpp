@@ -60,6 +60,7 @@ class Font : public QObject {
   double getInternalNumericVariable(QString name);
   bool anchorsVisible() const { return anchorsVisible_; }
   void setAnchorsVisible(bool visible);
+  bool supportsPenStrokes() const { return supportsPenStrokes_; }
   bool getPairVariable(QString name, QPointF& point);
   bool getBoolVariable(QString name);
   Glyph* getGlyph(uint code);
@@ -88,13 +89,16 @@ class Font : public QObject {
 
  signals:
   void anchorsVisibilityChanged(bool visible);
+  void penStrokeSupportChanged(bool supported);
   void sourcesSaved();
   void projectRelocated();
   void glyphAboutToBeRemoved(Glyph* glyph);
 
  private:
   void synchronizeAnchorVisibility();
+  void updatePenStrokeSupport();
   bool anchorsVisible_ = false;
+  bool supportsPenStrokes_ = false;
   struct SourceFile { QString path; GlyphSourceDocument document; };
   struct GlyphOrigin { int file = -1, block = -1; QString canonical, target; };
   QVector<SourceFile> sourceFiles_;

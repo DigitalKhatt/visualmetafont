@@ -243,6 +243,8 @@ source_group("MetaFont" FILES ${MetaFont})
 set(Demos
   demos/nibenvelope.h
   demos/nibenvelope.cpp
+  demos/penstrokegeometry.h
+  demos/penstrokegeometry.cpp
 )
 
 source_group("Demos" FILES ${Demos})
@@ -482,6 +484,19 @@ endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
   find_package(Qt5 REQUIRED COMPONENTS Test)
+  add_executable(visualmetafont_test_raster_stroke
+    tests/RasterStrokeTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
+  target_include_directories(visualmetafont_test_raster_stroke PRIVATE demos)
+  target_link_libraries(visualmetafont_test_raster_stroke PRIVATE ${VMF_SL} Qt5::Test)
+  add_test(NAME visualmetafont.raster_stroke COMMAND visualmetafont_test_raster_stroke)
+  set_tests_properties(visualmetafont.raster_stroke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  foreach(stroke_font IN ITEMS madina oldmadina indopak khatt madinaot)
+    set(stroke_project "${CMAKE_CURRENT_SOURCE_DIR}/../../${stroke_font}font/${stroke_font}.mp")
+    if(EXISTS "${stroke_project}")
+      add_test(NAME visualmetafont.${stroke_font}_raster_stroke COMMAND visualmetafont_test_raster_stroke "${stroke_project}")
+      set_tests_properties(visualmetafont.${stroke_font}_raster_stroke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
+  endforeach()
   add_executable(visualmetafont_test_axis_editor
     tests/AxisEditorTest.cpp glyphwindow/axiseditor.cpp glyphwindow/glyphparametercontroller.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/digitalkhatt_engine.qrc")

@@ -13,6 +13,29 @@
 #include "sourcelinks.hpp"
 
 static void require(bool ok,const char* message) { if (!ok) throw std::runtime_error(message); }
+
+static void checkPenStrokeAvailability(Font& font, GlyphWindow& window) {
+  auto* button = window.findChild<QPushButton*>("penStrokeEditorButton");
+  require(button && !button->isEnabled() && button->toolTip().contains("plain_ex.mp"),
+          "A font without pen macros explains why the Pen Stroke Editor is disabled");
+  QSignalSpy clicks(button, &QPushButton::clicked);
+  button->click();
+  require(clicks.isEmpty(), "The disabled button cannot launch the editor");
+
+  font.executeMetaPost("plain_ex_ver := .47; vardef pen_stroke(text opts)(expr p)(suffix result) = enddef;");
+  require(!button->isEnabled(), "A version marker and pen_stroke alone cannot produce outlines");
+  font.executeMetaPost("def find_outlines(text paths)(suffix result) = enddef;");
+  require(button->isEnabled() && button->toolTip().isEmpty(), "Both loaded macros enable the open glyph window");
+  font.executeMetaPost("save plain_ex_ver;");
+  require(button->isEnabled(), "Compatible macros work without a package version marker");
+  bool failed = false;
+  try {
+    font.executeMetaPost("save pen_stroke; numeric pen_stroke; pen_stroke := 1; errmessage \"stroke fixture\";");
+  } catch (const std::runtime_error&) { failed = true; }
+  require(failed && !button->isEnabled(), "The button follows macro removal even when the program later fails");
+  font.executeMetaPost("save pen_stroke, find_outlines;");
+}
+
 static void requireTitleState(GlyphWindow* window,bool modified) {
   require(window->isWindowModified()==modified,"Window modified state follows its saved source");
   require(window->windowTitle().contains("[*]"),"Window keeps Qt's native modified-state placeholder");
@@ -248,6 +271,7 @@ currentpicture:=name; content; name:=currentpicture; endgroup enddef;)");
       checkRenderedCheckboxes(layers, layer(layers, "other"));
       return 0;
     }
+    checkPenStrokeAvailability(font, *window);
     require(pathDock && layersDock && pathDock->widget()->height()>=160 && pathDock->height()>layersDock->height(),
         "Path preview gets a usable size and more space than the compact Layers dock");
     require(!window->findChild<QSlider*>("referenceOpacity") && layersDock->findChildren<QLabel*>().isEmpty(),

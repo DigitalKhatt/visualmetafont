@@ -3,9 +3,8 @@
 #include <QtGui>
 #include <QtWidgets>
 #include "metafont.h"
-#include "nibenvelope.h"
+#include "penstrokegeometry.h"
 #include "font.hpp"
-#include <optional>
 
 static QPainterPath createRoundedRectPen(qreal w, qreal h, qreal r) {
   QPainterPath p;
@@ -15,39 +14,9 @@ static QPainterPath createRoundedRectPen(qreal w, qreal h, qreal r) {
 }
 
 namespace nibenvelope {
-struct CubicSegment {
-  QPointF p0;
-  QPointF c1;
-  QPointF c2;
-  QPointF p1;
-};
 enum class HandleKind {
   OutHandle,
   InHandle
-};
-enum class KnotContinuity {
-  Smooth,
-  Corner
-};
-struct PenShapeParams {
-  double width = 98;
-  double height = 20;
-  double radius = 10;
-};
-
-struct Knot {
-  QPointF pos;
-  QPainterPath pen;
-  PenShapeParams penParams;
-
-  std::optional<double> inDirDeg;
-  std::optional<double> outDirDeg;
-
-  double leftTension = 1.0;
-  double rightTension = 1.0;
-
-  double penAngle = 0;  // in degree
-  KnotContinuity continuity = KnotContinuity::Smooth;
 };
 class ControlHandleItem;
 struct ControlHandleGraphics {
@@ -59,17 +28,6 @@ struct ControlHandleGraphics {
   ControlHandleItem* handle = nullptr;
 };
 
-class StrokeModel : public QObject {
-  Q_OBJECT
-
- public:
-  explicit StrokeModel(QObject* parent = nullptr) : QObject(parent) {}
-  QVector<Knot> knots;
-  QPainterPath defaultPen;
-  double defautlPenAngle = 78;
- signals:
-  void changed();
-};
 class KnotItem : public QObject,
                  public QGraphicsEllipseItem {
   Q_OBJECT
@@ -168,6 +126,7 @@ class PenAngleHandleItem : public QObject, public QGraphicsItem {
     m_line->setPen(QPen(Qt::darkGreen, 1.5));
 
     m_knob = new KnobItem(this);
+    m_knob->setToolTip(tr("Rotate the nib at this knot"));
     connect(m_knob, &KnobItem::moved, this, &PenAngleHandleItem::knobMoved);
     m_knob->setRect(-5, -5, 10, 10);
     m_knob->setBrush(Qt::darkGreen);
@@ -329,11 +288,11 @@ class PenItem : public QObject, public QGraphicsItem {
   Q_OBJECT
 
  public:
-  explicit PenItem(int knotIndex,
+  explicit PenItem(int knotIndex, qreal minDimension, const QPainterPath& nibProfile,
                    QGraphicsItem* parent = nullptr)
       : QObject(),
         QGraphicsItem(parent),
-        m_index(knotIndex) {
+        m_index(knotIndex), m_minDimension(minDimension), m_nibProfile(nibProfile) {
     setAcceptedMouseButtons(Qt::NoButton);
 
     m_body = new QGraphicsPathItem(this);
@@ -346,6 +305,10 @@ class PenItem : public QObject, public QGraphicsItem {
     m_widthHandle = new PenHandleItem(Qt::green, this);
     m_heightHandle = new PenHandleItem(Qt::blue, this);
     m_radiusHandle = new PenHandleItem(Qt::magenta, this);
+    m_widthHandle->setToolTip(tr("Nib width"));
+    m_heightHandle->setToolTip(tr("Nib height"));
+    m_radiusHandle->setToolTip(tr("Nib corner radius"));
+    m_radiusHandle->setVisible(m_nibProfile.isEmpty());
 
     connect(m_widthHandle, &PenHandleItem::moved, this, &PenItem::widthHandleMoved);
     connect(m_heightHandle, &PenHandleItem::moved, this, &PenItem::heightHandleMoved);
@@ -373,6 +336,8 @@ class PenItem : public QObject, public QGraphicsItem {
   }
 
   QPainterPath penPath() const {
+    if (!m_nibProfile.isEmpty())
+      return QTransform::fromScale(m_params.width, m_params.height).map(m_nibProfile);
     return createRoundedRectPen(m_params.width,
                                 m_params.height,
                                 m_params.radius);
@@ -391,7 +356,7 @@ class PenItem : public QObject, public QGraphicsItem {
       return;
 
     m_params.width =
-        std::max(10.0, std::abs(p.x()) * 2.0);
+        std::max(m_minDimension, std::abs(p.x()) * 2.0);
 
     updateGeometry();
     emit paramsChanged(m_index, m_params);
@@ -402,7 +367,7 @@ class PenItem : public QObject, public QGraphicsItem {
       return;
 
     m_params.height =
-        std::max(10.0, std::abs(p.y()) * 2.0);
+        std::max(m_minDimension, std::abs(p.y()) * 2.0);
 
     updateGeometry();
     emit paramsChanged(m_index, m_params);
@@ -426,7 +391,7 @@ class PenItem : public QObject, public QGraphicsItem {
 
     // m_params.radius = std::clamp(m_params.radius, 0.0, std::min(m_params.width, m_params.height) / 2.0);
 
-    m_body->setPath(createRoundedRectPen(m_params.width, m_params.height, m_params.radius));
+    m_body->setPath(penPath());
     m_widthHandle->setPos(-m_params.width / 2.0, 0.0);
     m_heightHandle->setPos(0.0, m_params.height / 2.0);
 
@@ -438,6 +403,8 @@ class PenItem : public QObject, public QGraphicsItem {
 
  private:
   int m_index = -1;
+  qreal m_minDimension;
+  QPainterPath m_nibProfile;
   bool m_updating = false;
 
   PenShapeParams m_params;
@@ -452,7 +419,9 @@ class PenStrokeEditor : public QWidget {
   Q_OBJECT
 
  public:
-  PenStrokeEditor(Font* font, QWidget* parent = nullptr);
+  enum class Mode { MetaPost, Raster };
+  PenStrokeEditor(Font* font, QWidget* parent = nullptr, Mode mode = Mode::MetaPost,
+                  const MPGlyph* savedStroke = nullptr, const MPGlyph* nib = nullptr);
 
  private slots:
   void knotMoved(int index, QPointF p);
@@ -467,7 +436,11 @@ class PenStrokeEditor : public QWidget {
   void keyPressEvent(QKeyEvent* ev) override;
 
  private:
-  MPFontGlyphSnapshot render(const StrokeModel& model);
+  MPFontGlyphSnapshot render();
+  void createRasterControls(QVBoxLayout* layout);
+  void updateRasterInk();
+  void updateRasterFit();
+  void updateRasterView();
   void rebuildSceneItems(bool rebuildHandles);
   void clearControlHandles();
   void rebuildControlHandles();
@@ -480,13 +453,26 @@ class PenStrokeEditor : public QWidget {
   QGraphicsView* m_view;
   QGraphicsScene* m_scene;
 
-  StrokeModel m_model;
+  Mode m_mode;
+  QPainterPath m_nibProfile;
+  QVector<Knot> m_knots;
+  RasterStroke m_raster;
+  QGraphicsPixmapItem* m_inkItem = nullptr;
+  QComboBox* m_display = nullptr;
+  QCheckBox* m_guides = nullptr;
+  QCheckBox* m_linearRotation = nullptr;
+  QCheckBox* m_showSteps = nullptr;
+  QGraphicsPathItem* m_stepMarkers = nullptr;
+  QDoubleSpinBox* m_sweepTolerance = nullptr;
+  QDoubleSpinBox* m_fitTolerance = nullptr;
+  QPushButton* m_copyPaths = nullptr;
 
   QGraphicsPathItem* m_trajectoryItem = nullptr;
   EnvelopeItem* m_envelopeItem = nullptr;
   QVector<PenItem*> m_penItems;
   Font* m_font;
   QVector<KnotItem*> m_knotItems;
+  QVector<PenAngleHandleItem*> m_angleHandles;
   QVector<ControlHandleGraphics> m_controlHandleGraphics;
   std::vector<CubicSegment> m_segments;
 };

@@ -12,6 +12,7 @@
 #include <memory>
 #include <vector>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSet>
 
 #include "glyph.hpp"
@@ -70,6 +71,7 @@ bool Font::loadFile(const QString& fileName) {
   m_currentDir = QString::fromStdString(parentPath.string());
   initialProgram_ = initMF;
   m_mpFont.initialize(initialProgram_.toLocal8Bit().toStdString(), p1);
+  updatePenStrokeSupport();
   synchronizeAnchorVisibility();
   m_fontName = QString::fromStdString(m_mpFont.fontName());
 
@@ -133,6 +135,13 @@ void Font::synchronizeAnchorVisibility() {
   if (visible == anchorsVisible_) return;
   anchorsVisible_ = visible;
   emit anchorsVisibilityChanged(visible);
+}
+
+void Font::updatePenStrokeSupport() {
+  const bool supported = m_mpFont.hasMacro("pen_stroke") && m_mpFont.hasMacro("find_outlines");
+  if (supportsPenStrokes_ == supported) return;
+  supportsPenStrokes_ = supported;
+  emit penStrokeSupportChanged(supported);
 }
 
 void Font::setAnchorsVisible(bool visible) {
@@ -473,6 +482,7 @@ std::string Font::executeMetaPost(std::string command) {
   names.reserve(pictureNames.size());
   for (const auto& name : pictureNames) names.push_back(name.toStdString());
   m_mpFont.setControlledPictureNames(std::move(names));
+  const auto updateSupport = qScopeGuard([this] { updatePenStrokeSupport(); });
   auto result = m_mpFont.execute(command);
   synchronizeAnchorVisibility();
   return result;
