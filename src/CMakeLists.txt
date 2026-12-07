@@ -124,6 +124,7 @@ set(LayoutWindow
   Layout/LookupEditorWindow.h
   Layout/PageLayoutDialog.cpp
   Layout/PageLayoutDialog.h
+  Layout/MushafPreferences.cpp
   Layout/SolverParametersWidget.cpp
   Layout/FlowLayout.h
   Layout/FlowLayout.cpp
@@ -446,11 +447,12 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 
   add_executable(visualmetafont_test_solver_parameters
     tests/SolverParametersWidgetTest.cpp
+    Layout/MushafPreferences.cpp
     Layout/SolverParametersWidget.cpp
     Layout/SolverParametersWidget.h)
   target_compile_features(visualmetafont_test_solver_parameters PRIVATE cxx_std_20)
   target_include_directories(visualmetafont_test_solver_parameters PRIVATE Layout)
-  target_link_libraries(visualmetafont_test_solver_parameters PRIVATE Qt5::Widgets digitalkhatt_layout)
+  target_link_libraries(visualmetafont_test_solver_parameters PRIVATE Qt5::Widgets digitalkhatt::otlayout)
   add_test(NAME visualmetafont.solver_parameters COMMAND visualmetafont_test_solver_parameters)
   set_tests_properties(visualmetafont.solver_parameters PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

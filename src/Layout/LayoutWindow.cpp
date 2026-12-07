@@ -8,9 +8,9 @@
 #include "Layout/MushafLayout.h"
 #include "Layout/MushafRunOptions.h"
 #include "NativeTreeCheckboxes.h"
-#include <glaze/glaze.hpp>
 
 #include <QFile>
+#include <QSaveFile>
 #include <QTreeView>
 #include <QtSql>
 #include <QtWidgets>
@@ -202,9 +202,10 @@ void LayoutWindow::setParameter(
 }
 
 LayoutWindow::LayoutWindow(Font* font, QWidget* parent, Qt::WindowFlags flags)
-    : QMainWindow(parent, flags) {
+    : QMainWindow(parent, flags), m_font(font),
+      m_mushafPreferences(loadMushafPreferences(font->filePath())),
+      m_solverParams(m_mushafPreferences.run.xpbd) {
   setAttribute(Qt::WA_DeleteOnClose);
-  this->m_font = font;
   setWindowTitle(tr("Positioning[*]"));
 
   m_graphicsView = new GraphicsViewAdjustment(isDark, this);
@@ -231,7 +232,6 @@ void LayoutWindow::editPageLayout() {
   PageLayoutDialog dialog(m_otlayout->pageLayout(), this);
   if (dialog.exec() != QDialog::Accepted) return;
   const auto layout = dialog.pageLayout();
-  savePageLayoutSettings(layout);
   m_otlayout->setPageLayout(layout);
   m_graphicsScene->setPageLayout(layout);
   executeRunText(true, 1);
@@ -285,6 +285,7 @@ void LayoutWindow::layoutDatabase() {
   }
 
   mushafLayouts = new QComboBox;
+  mushafLayouts->setObjectName("mushafLayout");
 
   QSqlQuery query("SELECT name FROM sqlite_master WHERE type='table';");
   while (query.next()) {
@@ -294,25 +295,12 @@ void LayoutWindow::layoutDatabase() {
     }
   }
 
-  connect(mushafLayouts, &QComboBox::currentTextChanged, [&](QString text) {
-    QSettings settings;
-    settings.setValue("LastMushafLayout", text);
-    loadMushafLayout(text);
-  });
-
+  const auto selectedLayout = mushafLayouts->findText(QString::fromStdString(m_mushafPreferences.run.layout));
+  const auto defaultLayout = mushafLayouts->findText("qpc_v2_layout");
+  mushafLayouts->setCurrentIndex(std::max(0, selectedLayout >= 0 ? selectedLayout : defaultLayout));
+  connect(mushafLayouts, &QComboBox::currentTextChanged, this, &LayoutWindow::loadMushafLayout);
   fileToolBar->addWidget(mushafLayouts);
-
-  QSettings settings;
-  QString lastLayout = settings.value("LastMushafLayout").value<QString>();
-  if (!lastLayout.isEmpty()) {
-    mushafLayouts->setCurrentText(lastLayout);
-  } else {
-    mushafLayouts->setCurrentText("qpc_v2_layout");
-  }
-
-  auto currentLayout = mushafLayouts->currentText();
-
-  loadMushafLayout(currentLayout);
+  loadMushafLayout(mushafLayouts->currentText());
 }
 
 static void changeText(QString textCol, QString& word) {
@@ -627,18 +615,14 @@ void LayoutWindow::createActions() {
   fileToolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 
   fontSizeSpinBox = new QSpinBox;
+  fontSizeSpinBox->setObjectName("fontScale");
   fontSizeSpinBox->setRange(1, 500);
   fontSizeSpinBox->setSingleStep(1);
-  fontSizeSpinBox->setValue(100);
+  fontSizeSpinBox->setValue(qRound(m_mushafPreferences.run.emScale * 100));
   fontSizeSpinBox->setKeyboardTracking(false);
 
-  connect(fontSizeSpinBox,
-          static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
-          [=](int i) {
-            OtLayout::EMSCALE = (double)i / 100;
-
-            executeRunText(true, 1);
-          });
+  connect(fontSizeSpinBox, qOverload<int>(&QSpinBox::valueChanged), this,
+          [this] { executeRunText(true, 1); });
 
   viewMenu = menuBar()->addMenu(tr("&View"));
 
@@ -660,28 +644,24 @@ void LayoutWindow::createActions() {
   justCombo->addItem("Experimental2", qVariantFromValue(JustType::Experimental2));
   justCombo->addItem("Declarative policy", qVariantFromValue(JustType::DeclPolicy));
 
-  QSettings settings;
+  const auto& run = m_mushafPreferences.run;
   auto* pageLayoutAction = jutifyToolbar->addAction(tr("Page layout…"));
   connect(pageLayoutAction, &QAction::triggered, this, &LayoutWindow::editPageLayout);
   jutifyToolbar->addWidget(justCombo);
 
-  QString lastJust = settings.value("LastJust").value<QString>();
-  if (!lastJust.isEmpty()) {
-    justCombo->setCurrentText(lastJust);
-  } else {
-    justCombo->setCurrentIndex(1);
-  }
+  justCombo->setCurrentIndex(justCombo->findData(qVariantFromValue(digitalkhatt::parseJustifier(run.justifier))));
+  const auto engine = QString::fromStdString(run.justifier);
+  if (!m_mushafPreferences.pageFittingByEngine.contains(engine))
+    m_mushafPreferences.pageFittingByEngine.insert(engine, QString::fromStdString(run.style));
 
   this->applyJustification =
       justCombo->currentData().value<JustType>() != JustType::None;
 
   connect(justCombo, qOverload<int>(&QComboBox::currentIndexChanged),
           [&](int index) {
-            QSettings settings;
             applyJustification =
                 justCombo->currentData().value<JustType>() != JustType::None;
             m_otlayout->applyJustification = applyJustification;
-            settings.setValue("LastJust", justCombo->currentText());
             updateJustificationControls();
             executeRunText(true, 1);
           });
@@ -689,31 +669,14 @@ void LayoutWindow::createActions() {
   justStyleCombo = new QComboBox;
   justStyleCombo->setObjectName("pageFitting");
 
-  justStyleCombo->addItem("No Style", qVariantFromValue(JustStyle::None));
-  justStyleCombo->addItem("Same Size By page",
-                          qVariantFromValue(JustStyle::SameSizeByPage));
-  justStyleCombo->addItem("XScale", qVariantFromValue(JustStyle::XScale));
-  justStyleCombo->addItem("FontSize", qVariantFromValue(JustStyle::FontSize));
-  justStyleCombo->addItem("FontSizeXScale", qVariantFromValue(JustStyle::FontSizeXScale));
-  justStyleCombo->addItem("AdaptiveMargins", qVariantFromValue(JustStyle::AdaptiveMargins));
-  // justStyleCombo->addItem("SCLX Axis", qVariantFromValue(JustStyle::SCLX));
-
   justStyleLabelAction = jutifyToolbar->addWidget(new QLabel(tr("Page fitting:")));
   justStyleAction = jutifyToolbar->addWidget(justStyleCombo);
 
-  QString lastJustStyle = settings.value("LastJustStyle").value<QString>();
-  if (!lastJustStyle.isEmpty()) {
-    justStyleCombo->setCurrentText(lastJustStyle);
-  } else {
-    justStyleCombo->setCurrentIndex(1);
-  }
-
   connect(justStyleCombo, qOverload<int>(&QComboBox::currentIndexChanged),
           [&](int index) {
-            QSettings settings;
-            settings.setValue("LastJustStyle", justStyleCombo->currentText());
-            settings.setValue(QString("Layout/JustificationStyle/%1").arg(static_cast<int>(justCombo->currentData().value<JustType>())),
-                              static_cast<int>(justStyleCombo->currentData().value<JustStyle>()));
+            const auto engine = digitalkhatt::justifierName(justCombo->currentData().value<JustType>());
+            const auto style = digitalkhatt::styleName(justStyleCombo->currentData().value<JustStyle>());
+            m_mushafPreferences.pageFittingByEngine.insert(QString::fromStdString(engine), QString::fromStdString(style));
             executeRunText(true, 1);
           });
 
@@ -729,17 +692,14 @@ void LayoutWindow::createActions() {
   shrinkTypeLabelAction = jutifyToolbar->addWidget(new QLabel(tr("Shrink rules:")));
   shrinkTypeAction = jutifyToolbar->addWidget(shrinkTypeCombo);
 
-  QString lastShrinkType = settings.value("LastShrinkType").value<QString>();
-  if (!lastShrinkType.isEmpty()) {
-    shrinkTypeCombo->setCurrentText(lastShrinkType);
-  } else {
-    shrinkTypeCombo->setCurrentIndex(0);
+  const auto preferredShrink = m_mushafPreferences.legacyShrink;
+  for (int i = 0; i < shrinkTypeCombo->count(); ++i) {
+    if (QString::fromStdString(digitalkhatt::shrinkName(shrinkTypeCombo->itemData(i).value<ShrinkType>())) == preferredShrink)
+      shrinkTypeCombo->setCurrentIndex(i);
   }
 
   connect(shrinkTypeCombo, qOverload<int>(&QComboBox::currentIndexChanged),
           [&](int index) {
-            QSettings settings;
-            settings.setValue("LastShrinkType", shrinkTypeCombo->currentText());
             executeRunText(true, 1);
           });
 
@@ -749,8 +709,7 @@ void LayoutWindow::createActions() {
   stretchPolicyCombo->setToolTip(tr("Stretch recipe declared by the font, used by Declarative policy. Font default follows the font's line policy."));
   stretchPolicyAction = jutifyToolbar->addWidget(stretchPolicyCombo);
   connect(stretchPolicyCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
-    QSettings settings;
-    settings.setValue("LastDeclStretchPolicy", stretchPolicyCombo->currentData().toString());
+    m_mushafPreferences.stretchPolicy = stretchPolicyCombo->currentData().toString();
     executeRunText(true, 1);
   });
 
@@ -761,15 +720,15 @@ void LayoutWindow::createActions() {
   shrinkPolicyAction = jutifyToolbar->addWidget(shrinkPolicyCombo);
   refreshJustificationPolicies();
   connect(shrinkPolicyCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
-    QSettings settings;
-    settings.setValue("LastDeclShrinkPolicy", shrinkPolicyCombo->currentData().toString());
+    m_mushafPreferences.shrinkPolicy = shrinkPolicyCombo->currentData().toString();
     updateJustificationControls();
     executeRunText(true, 1);
   });
 
   QPushButton* toggleButton = new QPushButton(tr("&Collision Detection"));
   toggleButton->setCheckable(true);
-  toggleButton->setChecked(false);
+  applyCollisionDetection = m_mushafPreferences.collisionDetection;
+  toggleButton->setChecked(applyCollisionDetection);
 
   connect(toggleButton, &QPushButton::toggled, [&](bool checked) {
     applyCollisionDetection = checked;
@@ -780,7 +739,8 @@ void LayoutWindow::createActions() {
 
   toggleButton = new QPushButton(tr("&TeX Algo"));
   toggleButton->setCheckable(true);
-  toggleButton->setChecked(false);
+  applyTeXAlgo = m_mushafPreferences.texPreview;
+  toggleButton->setChecked(applyTeXAlgo);
 
   connect(toggleButton, &QPushButton::toggled, [&](bool checked) {
     applyTeXAlgo = checked;
@@ -790,12 +750,12 @@ void LayoutWindow::createActions() {
   fileToolBar->addWidget(toggleButton);
 
   toggleButton = new QPushButton(tr("&Force"));
+  toggleButton->setObjectName("applyForce");
   toggleButton->setCheckable(true);
-  applyForce = settings.value("Settings/forceEnabled", false).toBool();
+  applyForce = run.force;
   toggleButton->setChecked(applyForce);
 
   connect(toggleButton, &QPushButton::toggled, [&](bool checked) {
-    QSettings().setValue("Settings/forceEnabled", checked);
     applyForce = checked;
     executeRunText(true, 1);
   });
@@ -803,18 +763,19 @@ void LayoutWindow::createActions() {
   fileToolBar->addWidget(toggleButton);
 
   settingsMenu = menuBar()->addMenu(tr("&Settings"));
+  auto* saveSettings = settingsMenu->addAction(tr("Save Settings"), this, &LayoutWindow::saveMushafSettings);
+  saveSettings->setObjectName("saveMushafSettings");
   settingsMenu->addAction(pageLayoutAction);
 
   QAction* enableTajweed =
       settingsMenu->addAction(tr("&Enable Tajweed"), this, [&](bool checked) {
-        QSettings settings;
-        settings.setValue("Settings/tajweedEnabled", checked);
         tajweedEnabled = checked;
         executeRunText(true, 1);
       });
   enableTajweed->setCheckable(true);
 
-  tajweedEnabled = settings.value("Settings/tajweedEnabled").toBool();
+  enableTajweed->setObjectName("enableTajweed");
+  tajweedEnabled = run.tajweed;
   enableTajweed->setChecked(tajweedEnabled);
 
   windowMenu = menuBar()->addMenu(tr("&Window"));
@@ -891,17 +852,7 @@ bool LayoutWindow::generateOpenTypeCff2(bool extended,
   OtLayout layout(&font, extended, extended || generateVariableOpenType);
   layout.setPageLayout(m_otlayout->pageLayout());
 
-  // allFeatures is still empty here: GenerateFile parses the feature file
-  // later. Read disabled lookup names directly so this does not depend on
-  // Lookup objects having been created yet.
-  QSettings settings;
-  settings.beginGroup("DisabledLookups");
-  for (const auto& lookupName : settings.childKeys()) {
-    if (settings.value(lookupName).toBool()) {
-      layout.setLookupDisabled(lookupName.toStdString(), true);
-    }
-  }
-  settings.endGroup();
+  for (const auto& name : m_otlayout->disabledLookupNames()) layout.setLookupDisabled(name, true);
 
   layout.toOpenType->isCff2 = true;
 
@@ -1123,7 +1074,7 @@ struct hash<BaseMarkPair> {
 }  // namespace std
 
 void LayoutWindow::checkOffMarks() {
-  double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  double scale = (1 << OtLayout::SCALEBY) * fontScale();
 
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
@@ -1339,10 +1290,8 @@ bool LayoutWindow::save() {
 
 void LayoutWindow::refreshJustificationPolicies() {
   if (!stretchPolicyCombo || !shrinkPolicyCombo) return;
-  QSettings settings;
   const auto* catalog = m_otlayout && m_otlayout->compiledJustificationCatalog ? &*m_otlayout->compiledJustificationCatalog : nullptr;
-  const auto populate = [&](QComboBox* combo, const char* setting, bool stretch) {
-    const auto selected = settings.value(setting).toString();
+  const auto populate = [&](QComboBox* combo, const QString& selected, bool stretch) {
     const QSignalBlocker blocker(combo);
     combo->clear();
     combo->addItem(tr("Font default"), QString());
@@ -1356,12 +1305,12 @@ void LayoutWindow::refreshJustificationPolicies() {
         if (!defaultName.empty()) combo->setItemText(0, tr("Font default (%1)").arg(QString::fromStdString(defaultName)));
       }
     }
-    // Preserve an unavailable preference so returning to its font restores it.
+    // A temporary catalog reload can make a preferred recipe unavailable.
     const auto index = combo->findData(selected);
     combo->setCurrentIndex(index >= 0 ? index : 0);
   };
-  populate(stretchPolicyCombo, "LastDeclStretchPolicy", true);
-  populate(shrinkPolicyCombo, "LastDeclShrinkPolicy", false);
+  populate(stretchPolicyCombo, m_mushafPreferences.stretchPolicy, true);
+  populate(shrinkPolicyCombo, m_mushafPreferences.shrinkPolicy, false);
   updateJustificationControls();
 }
 
@@ -1386,19 +1335,8 @@ void LayoutWindow::updateJustificationControls() {
 
   // Keep a preference per engine. Filtering or font reloads do not overwrite
   // an unavailable preference, so switching back restores the original choice.
-  QSettings settings;
-  const auto preference = settings.value(QString("Layout/JustificationStyle/%1").arg(static_cast<int>(engine)));
-  auto preferred = preference.isValid() ? static_cast<JustStyle>(preference.toInt())
-                                       : justStyleCombo->currentData().value<JustStyle>();
-  if (!preference.isValid()) {
-    const auto saved = settings.value("LastJustStyle").toString();
-    const std::pair<const char*, JustStyle> styles[] = {
-        {"No Style", JustStyle::None}, {"Same Size By page", JustStyle::SameSizeByPage},
-        {"XScale", JustStyle::XScale}, {"FontSize", JustStyle::FontSize},
-        {"FontSizeXScale", JustStyle::FontSizeXScale}, {"SCLX Axis", JustStyle::SCLX}, {"AdaptiveMargins", JustStyle::AdaptiveMargins}};
-    for (const auto& [name, style] : styles) if (saved == name) preferred = style;
-    settings.setValue(QString("Layout/JustificationStyle/%1").arg(static_cast<int>(engine)), static_cast<int>(preferred));
-  }
+  const auto engineName = QString::fromStdString(digitalkhatt::justifierName(engine));
+  const auto preferred = m_mushafPreferences.pageFittingByEngine.value(engineName, "none").toString();
   std::set<JustStyle> supported{JustStyle::None};
   if (legacy) {
     supported.insert({JustStyle::SameSizeByPage, JustStyle::XScale, JustStyle::FontSize, JustStyle::FontSizeXScale});
@@ -1418,8 +1356,11 @@ void LayoutWindow::updateJustificationControls() {
   }
   const QSignalBlocker blocker(justStyleCombo);
   justStyleCombo->clear();
+  int selected = 0;
   const auto add = [&](const char* label, JustStyle style) {
-    if (supported.contains(style)) justStyleCombo->addItem(tr(label), qVariantFromValue(style));
+    if (!supported.contains(style)) return;
+    if (QString::fromStdString(digitalkhatt::styleName(style)) == preferred) selected = justStyleCombo->count();
+    justStyleCombo->addItem(tr(label), qVariantFromValue(style));
   };
   add("No Style", JustStyle::None);
   add("Same Size By page", JustStyle::SameSizeByPage);
@@ -1428,8 +1369,7 @@ void LayoutWindow::updateJustificationControls() {
   add("FontSizeXScale", JustStyle::FontSizeXScale);
   add("AdaptiveMargins", JustStyle::AdaptiveMargins);
   add("SCLX Axis", JustStyle::SCLX);
-  const auto selected = justStyleCombo->findData(qVariantFromValue(preferred));
-  justStyleCombo->setCurrentIndex(selected >= 0 ? selected : 0);
+  justStyleCombo->setCurrentIndex(selected);
   const bool hasFitting = justStyleCombo->count() > 1;
   justStyleLabelAction->setVisible(hasFitting);
   justStyleAction->setVisible(hasFitting);
@@ -1451,7 +1391,7 @@ JustOption LayoutWindow::getJustOption() {
   return option;
 }
 bool LayoutWindow::exportpdf() {
-  double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  double scale = (1 << OtLayout::SCALEBY) * fontScale();
 
   loadLookupFile("features.fea");
 
@@ -1559,7 +1499,7 @@ LayoutPages LayoutWindow::shapeMushaf(double scale, int pageWidth, OtLayout* lay
 }
 bool LayoutWindow::generateLayoutInfo() {
   try {
-    const double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+    const double scale = (1 << OtLayout::SCALEBY) * fontScale();
     const int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
     auto result = shapeMushaf(scale, lineWidth, m_otlayout,
                               HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
@@ -1596,7 +1536,7 @@ bool LayoutWindow::generateMadinaVARHTML() {
 
   int calScale = 1 << OtLayout::SCALEBY;
 
-  int scale = calScale * OtLayout::EMSCALE;
+  int scale = calScale * fontScale();
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
   ;
 
@@ -2101,7 +2041,7 @@ bool LayoutWindow::generateMadinaVARHTML() {
 }
 
 void LayoutWindow::saveCollision() {
-  double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  double scale = (1 << OtLayout::SCALEBY) * fontScale();
 
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
@@ -2132,8 +2072,77 @@ void LayoutWindow::saveCollision() {
            << "ms\n";
 }
 
+double LayoutWindow::fontScale() const {
+  return fontSizeSpinBox->value() / 100.0;
+}
+
+digitalkhatt::MushafRunOptions LayoutWindow::mushafRunOptions() {
+  auto settings = m_mushafPreferences.run;
+  settings.font = QFileInfo(m_font->filePath()).absoluteFilePath().toStdString();
+  settings.layout = mushafLayouts->currentText().toStdString();
+  const auto just = getJustOption();
+  settings.justifier = digitalkhatt::justifierName(just.justType);
+  settings.style = digitalkhatt::styleName(just.justStyle);
+  settings.shrink = digitalkhatt::shrinkName(just.shrinkType);
+  settings.stretchPolicy.clear();
+  settings.shrinkPolicy.clear();
+  if (just.justType == JustType::DeclPolicy && m_otlayout->compiledJustificationCatalog) {
+    const auto& catalog = *m_otlayout->compiledJustificationCatalog;
+    if (just.justStretchPolicy >= 0) settings.stretchPolicy = catalog.stretchPolicies[just.justStretchPolicy].name;
+    if (just.justShrinkPolicy >= 0) settings.shrinkPolicy = catalog.shrinkPolicies[just.justShrinkPolicy].name;
+  }
+  settings.pageLayout = m_otlayout->pageLayout();
+  settings.lineSpacing = m_otlayout->interLineSpacing();
+  settings.textWidth = m_otlayout->textWidth();
+  settings.pageWidthMM = m_otlayout->pageLayout().paperWidthMM;
+  settings.pageHeightMM = m_otlayout->pageLayout().paperHeightMM;
+  settings.emScale = fontScale();
+  settings.force = applyForce;
+  settings.tajweed = tajweedEnabled;
+  settings.xpbd = m_solverParams;
+  settings.report = m_solverParams.toggles.reportViolations;
+  const auto databasePath = QSqlDatabase::database().databaseName();
+  if (QFileInfo(databasePath).isFile()) settings.database = QFileInfo(databasePath).absoluteFilePath().toStdString();
+  const auto& disabled = m_otlayout->disabledLookupNames();
+  settings.disabledLookups.assign(disabled.begin(), disabled.end());
+  std::sort(settings.disabledLookups.begin(), settings.disabledLookups.end());
+  return settings;
+}
+
+void LayoutWindow::saveMushafSettings() {
+  fontSizeSpinBox->interpretText();
+  solverParametersWidget->commitEdits();
+  try {
+    auto preferences = m_mushafPreferences;
+    preferences.run = mushafRunOptions();
+    preferences.solverPanel = solverParametersWidget->panelState();
+    preferences.legacyShrink = QString::fromStdString(
+        digitalkhatt::shrinkName(shrinkTypeCombo->currentData().value<ShrinkType>()));
+    preferences.collisionDetection = applyCollisionDetection;
+    preferences.texPreview = applyTeXAlgo;
+
+    const auto fontFile = m_font->filePath();
+    const QDir projectDir(QFileInfo(fontFile).absolutePath());
+    const auto snapshotPath = projectDir.filePath("output/mushaf.settings.json");
+    const auto json = QByteArray::fromStdString(digitalkhatt::writePortableSettings(preferences.run));
+    if (!projectDir.mkpath("output"))
+      throw std::runtime_error(tr("Cannot create %1.").arg(projectDir.filePath("output")).toStdString());
+    QSaveFile snapshot(snapshotPath);
+    if (!snapshot.open(QIODevice::WriteOnly) || snapshot.write(json) != json.size())
+      throw std::runtime_error(tr("Cannot write %1. %2").arg(snapshotPath, snapshot.errorString()).toStdString());
+
+    saveMushafPreferences(fontFile, preferences);
+    if (!snapshot.commit())
+      throw std::runtime_error(tr("The font preferences were saved. Cannot update %1. %2")
+                                   .arg(snapshotPath, snapshot.errorString()).toStdString());
+    statusBar()->showMessage(tr("Mushaf settings saved"), 3000);
+  } catch (const std::exception& error) {
+    QMessageBox::warning(this, tr("Cannot save Mushaf settings"), QString::fromUtf8(error.what()));
+  }
+}
+
 bool LayoutWindow::generateMushaf(bool isHTML) {
-  double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  double scale = (1 << OtLayout::SCALEBY) * fontScale();
 
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
@@ -2159,46 +2168,6 @@ bool LayoutWindow::generateMushaf(bool isHTML) {
   QFileInfo fileInfo = QFileInfo(path);
 
   if (!isHTML) {
-    // Save the live editor selections so command-line exports can reproduce
-    // this Generate Mushaf run, including solver tuning and disabled lookups.
-    digitalkhatt::MushafRunOptions settings;
-    settings.font = fileInfo.absoluteFilePath().toStdString();
-    settings.layout = mushafLayouts->currentText().toStdString();
-    const auto just = getJustOption();
-    settings.justifier = digitalkhatt::justifierName(just.justType);
-    settings.style = digitalkhatt::styleName(just.justStyle);
-    settings.shrink = digitalkhatt::shrinkName(just.shrinkType);
-    if (just.justType == JustType::DeclPolicy && m_otlayout->compiledJustificationCatalog) {
-      const auto& catalog = *m_otlayout->compiledJustificationCatalog;
-      if (just.justStretchPolicy >= 0) settings.stretchPolicy = catalog.stretchPolicies[just.justStretchPolicy].name;
-      if (just.justShrinkPolicy >= 0) settings.shrinkPolicy = catalog.shrinkPolicies[just.justShrinkPolicy].name;
-    }
-    settings.pageLayout = m_otlayout->pageLayout();
-    settings.lineSpacing = m_otlayout->interLineSpacing();
-    settings.textWidth = m_otlayout->textWidth();
-    settings.pageWidthMM = m_otlayout->pageLayout().paperWidthMM;
-    settings.pageHeightMM = m_otlayout->pageLayout().paperHeightMM;
-    settings.emScale = OtLayout::EMSCALE;
-    settings.force = applyForce;
-    settings.tajweed = tajweedEnabled;
-    settings.xpbd = m_solverParams;
-    settings.summaryLimit = m_solverParams.reportMaxFindings;
-    settings.report = m_solverParams.toggles.reportViolations;
-    const auto databasePath = QSqlDatabase::database().databaseName();
-    if (QFileInfo(databasePath).isFile()) settings.database = QFileInfo(databasePath).absoluteFilePath().toStdString();
-    const auto& disabled = m_otlayout->disabledLookupNames();
-    settings.disabledLookups.assign(disabled.begin(), disabled.end());
-    std::sort(settings.disabledLookups.begin(), settings.disabledLookups.end());
-    std::string json;
-    if (!glz::write<glz::opts{.prettify = true}>(settings, json)) {
-      QDir().mkpath(fileInfo.path() + "/output");
-      QFile snapshot(fileInfo.path() + "/output/mushaf.settings.json");
-      if (snapshot.open(QIODevice::WriteOnly))
-        snapshot.write(json.data(), json.size());
-      else
-        qWarning() << "Cannot save Mushaf command-line settings:" << snapshot.errorString();
-    } else
-      qWarning() << "Cannot serialize Mushaf command-line settings";
     digitalkhatt::pdf::MushafPdfWriter::Options options;
     options.output = (fileInfo.path() + "/output/mushaf.pdf").toStdString();
     options.pageLayout = m_otlayout->pageLayout();
@@ -2214,7 +2183,7 @@ bool LayoutWindow::generateMushaf(bool isHTML) {
   QFile file2(fileInfo.path() + "/output/medinashaping.dat");
   file2.open(QIODevice::WriteOnly);
   QDataStream out2(&file2);  // we will serialize the data into the file
-  out2 << OtLayout::EMSCALE;
+  out2 << fontScale();
   // out2 << result.pages;
   for (auto& page : result.pages) {
     for (auto& line : page) {
@@ -2239,7 +2208,7 @@ bool LayoutWindow::generateMushaf(bool isHTML) {
 bool LayoutWindow::generateAllQuranTexBreaking() {
   loadLookupFile("features.fea");
 
-  int scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  int scale = (1 << OtLayout::SCALEBY) * fontScale();
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
   QString quran;
@@ -2312,11 +2281,10 @@ void LayoutWindow::loadLookupFile(QString fileName) {
   m_otlayout->loadLookupFile(fileName.toStdString());
   refreshJustificationPolicies();
 
-  QSettings settings;
-
+  const auto& disabledLookups = m_otlayout->disabledLookupNames();
+  const QSignalBlocker blocker(lokkupTreeWidget);
   lokkupTreeWidget->clear();
   lokkupTreeWidget->setColumnCount(1);
-  lokkupTreeWidget->blockSignals(true);
   QList<QTreeWidgetItem*> topItems;
   for (const auto& [feature, lookups] : m_otlayout->allFeatures) {
     const auto qFeature = QString::fromStdString(feature);
@@ -2331,13 +2299,9 @@ void LayoutWindow::loadLookupFile(QString fileName) {
       const auto lookupName = QString::fromStdString(lookup->name);
       auto lookupItem = new QTreeWidgetItem(QStringList(lookupName));
       lookupItem->setData(0, Qt::UserRole, lookupName);
-      bool disabled =
-          settings.value("DisabledLookups/" + lookupName).toBool();
+      const bool disabled = disabledLookups.contains(lookup->name);
       lookupItem->setCheckState(0, disabled ? Qt::Checked : Qt::Unchecked);
       featureItem->addChild(lookupItem);
-      if (disabled) {
-        m_otlayout->setLookupDisabled(lookup, true);
-      }
       alldisabled = alldisabled && disabled;
       onedisabled = onedisabled || disabled;
     }
@@ -2356,7 +2320,6 @@ void LayoutWindow::loadLookupFile(QString fileName) {
 
   lokkupTreeWidget->insertTopLevelItems(0, topItems);
 
-  lokkupTreeWidget->blockSignals(false);
 }
 void LayoutWindow::layoutParameterChanged() {
   emit positioningParametersChanged();
@@ -2435,11 +2398,13 @@ void LayoutWindow::createDockWindows() {
   solverTuningDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea |
                                     Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
 
-  solverParametersWidget = new SolverParametersWidget(m_solverParams, solverTuningDock);
+  solverParametersWidget = new SolverParametersWidget(m_solverParams, m_mushafPreferences.solverPanel, solverTuningDock);
   solverTuningDock->setWidget(solverParametersWidget);
 
   connect(solverParametersWidget, &SolverParametersWidget::parametersChanged, this,
           [this]() { executeRunText(false, 1); });
+  connect(solverParametersWidget, &SolverParametersWidget::saveSettingsRequested,
+          this, &LayoutWindow::saveMushafSettings);
 
   // Docked below the Lookup Tree, in the same left-hand column.
   addDockWidget(Qt::LeftDockWidgetArea, solverTuningDock);
@@ -2535,52 +2500,34 @@ void LayoutWindow::createDockWindows() {
   otherMenu->addAction(action);
 
   m_otlayout = new OtLayout(&m_font->mpFont(), true, true);
-  m_otlayout->setPageLayout(loadPageLayoutSettings());
+  m_otlayout->setPageLayout(m_mushafPreferences.run.pageLayout.value_or(digitalkhatt::PageLayout{}));
+  for (const auto& name : m_mushafPreferences.run.disabledLookups)
+    m_otlayout->setLookupDisabled(name, true);
   m_graphicsScene->setPageLayout(m_otlayout->pageLayout());
   m_otlayout->useNormAxisValues = false;
   m_otlayout->setExtended(true);
   m_otlayout->applyJustification = applyJustification;
 
   lokkupTreeWidget = new QTreeWidget(this);
+  lokkupTreeWidget->setObjectName("layoutLookupTree");
   useNativeTreeCheckboxes(lokkupTreeWidget);
 
-  connect(lokkupTreeWidget, &QTreeWidget::itemChanged,
-          [&, this](QTreeWidgetItem* item, int column) {
-            this->lokkupTreeWidget->blockSignals(true);
-            auto value = item->data(0, Qt::UserRole).toString();
-            QSettings settings;
-            if (item->childCount() != 0 &&
-                this->m_otlayout->allFeatures.contains(item->text(0).toStdString())) {
-              for (int i = 0; i < item->childCount(); i++) {
-                auto child = item->child(i);
-                settings.setValue("DisabledLookups/" + child->text(0),
-                                  item->checkState(0) == Qt::Checked);
-                child->setCheckState(0, item->checkState(0));
-                auto lookupIndex =
-                    this->m_otlayout->lookupsIndexByName[child->text(0).toStdString()];
-                Lookup* lookup = this->m_otlayout->lookups[lookupIndex];
-                if (item->checkState(0) == Qt::Checked) {
-                  this->m_otlayout->setLookupDisabled(lookup, true);
-                } else {
-                  this->m_otlayout->setLookupDisabled(lookup, false);
-                }
+  connect(lokkupTreeWidget, &QTreeWidget::itemChanged, this,
+          [this](QTreeWidgetItem* item, int) {
+            const QSignalBlocker blocker(lokkupTreeWidget);
+            const auto state = item->checkState(0);
+            const auto name = item->text(0).toStdString();
+            if (item->childCount() && m_otlayout->allFeatures.contains(name)) {
+              for (int i = 0; i < item->childCount(); ++i) {
+                auto* child = item->child(i);
+                child->setCheckState(0, state);
+                m_otlayout->setLookupDisabled(child->text(0).toStdString(), state == Qt::Checked);
               }
-            } else if (this->m_otlayout->lookupsIndexByName.contains(
-                           item->text(0).toStdString())) {
-              settings.setValue("DisabledLookups/" + item->text(0),
-                                item->checkState(0) == Qt::Checked);
-              auto lookupIndex =
-                  this->m_otlayout->lookupsIndexByName[item->text(0).toStdString()];
-              Lookup* lookup = this->m_otlayout->lookups[lookupIndex];
-              if (item->checkState(0) == Qt::Checked) {
-                this->m_otlayout->setLookupDisabled(lookup, true);
-              } else {
-                this->m_otlayout->setLookupDisabled(lookup, false);
-              }
+            } else if (m_otlayout->lookupsIndexByName.contains(name)) {
+              m_otlayout->setLookupDisabled(name, state == Qt::Checked);
             }
-            this->m_otlayout->dirty = true;
-            this->executeRunText(true, 1);
-            this->lokkupTreeWidget->blockSignals(false);
+            m_otlayout->dirty = true;
+            executeRunText(true, 1);
           });
 
   connect(lokkupTreeWidget, &QTreeWidget::itemDoubleClicked,
@@ -2598,7 +2545,7 @@ void LayoutWindow::createDockWindows() {
 }
 
 void LayoutWindow::serializeTexPages() {
-  int scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  int scale = (1 << OtLayout::SCALEBY) * fontScale();
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
   int topSpace = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
@@ -2641,7 +2588,7 @@ void LayoutWindow::serializeTexPages() {
   QFile file("output/texpages.dat");
   file.open(QIODevice::WriteOnly);
   QDataStream out(&file);  // we will serialize the data into the file
-  out << OtLayout::EMSCALE;
+  out << fontScale();
   out << toQStringPages(result.originalPages);
   out << toQStringList(result.suraNamebyPage);
   out << locations;
@@ -3043,7 +2990,7 @@ void LayoutWindow::serializeMedinaPages() {
   QFile file("output/medinapages.dat");
   file.open(QIODevice::WriteOnly);
   QDataStream out(&file);  // we will serialize the data into the file
-  out << OtLayout::EMSCALE;
+  out << fontScale();
   out << toQStringPages(result.originalPages);
   out << toQStringList(result.suraNamebyPage);
   out << locations;
@@ -3102,7 +3049,7 @@ void LayoutWindow::testKasheda() {
 }
 
 void LayoutWindow::findOverflows(bool overfull) {
-  double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  double scale = (1 << OtLayout::SCALEBY) * fontScale();
 
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
@@ -3260,7 +3207,7 @@ void LayoutWindow::calculateMinimumSize() {
   loadLookupFile("features.fea");
 
   const int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
-  const double scale = OtLayout::EMSCALE;
+  const double scale = fontScale();
   const double emScale = (1 << OtLayout::SCALEBY) * scale;
 
   struct Line {
@@ -3323,7 +3270,7 @@ void LayoutWindow::setQuranText(int type) {
   } else {
     loadLookupFile("features.fea");
 
-    int scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+    int scale = (1 << OtLayout::SCALEBY) * fontScale();
     int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
     std::vector<digitalkhatt::TextString> textPages;
@@ -3422,7 +3369,7 @@ QColor adaptColorForDarkTheme(const QColor& c) {
   return out;
 }
 void LayoutWindow::executeRunText(bool newFace, int refresh) {
-  double scale = (1 << OtLayout::SCALEBY) * OtLayout::EMSCALE;
+  double scale = (1 << OtLayout::SCALEBY) * fontScale();
 
   if (m_graphicsScene->items().isEmpty()) {
     refresh = 2;

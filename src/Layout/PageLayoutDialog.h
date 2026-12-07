@@ -8,9 +8,6 @@ class QDoubleSpinBox;
 class QLabel;
 class QCheckBox;
 
-digitalkhatt::PageLayout loadPageLayoutSettings();
-void savePageLayoutSettings(const digitalkhatt::PageLayout& layout);
-
 class PageLayoutDialog : public QDialog {
  public:
   explicit PageLayoutDialog(const digitalkhatt::PageLayout& layout, QWidget* parent);

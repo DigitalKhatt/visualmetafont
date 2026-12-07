@@ -1,12 +1,15 @@
 #include "SolverParametersWidget.h"
+#include "MushafPreferences.h"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QEventLoop>
 #include <QGroupBox>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -26,6 +29,65 @@ template<class T> T* field(QWidget& widget, const char* name) {
   require(value != nullptr, name);
   return value;
 }
+
+class SolverPanelForFont : public SolverParametersWidget {
+ public:
+  SolverPanelForFont(digitalkhatt::layout::OptParams& params, const QString& fontFile)
+      : SolverPanelForFont(params, fontFile, loadMushafPreferences(fontFile)) {}
+
+  int saves = 0;
+
+ private:
+  SolverPanelForFont(digitalkhatt::layout::OptParams& params, const QString& fontFile,
+                     const MushafPreferences& preferences)
+      : SolverParametersWidget(params = preferences.run.xpbd, preferences.solverPanel) {
+    connect(this, &SolverParametersWidget::saveSettingsRequested, this, [this, &params, fontFile] {
+      commitEdits();
+      auto preferences = loadMushafPreferences(fontFile);
+      preferences.run.xpbd = params;
+      preferences.run.report = params.toggles.reportViolations;
+      preferences.solverPanel = panelState();
+      saveMushafPreferences(fontFile, preferences);
+      ++saves;
+    });
+  }
+};
+
+void testMushafPreferences(const QString& fontA, const QString& fontB) {
+  const auto id = QCryptographicHash::hash(fontA.toUtf8(), QCryptographicHash::Sha256).toHex();
+  QSettings().setValue("SolverTuning/Fonts/" + QString::fromLatin1(id), QVariantMap{
+      {"parameters", QByteArray(R"({"sameWordGap":96,"toggles":{"reportViolations":true}})")},
+      {"tab", 1}});
+  const auto beforeLoad = QSettings().allKeys();
+  auto prefs = loadMushafPreferences(fontA);
+  require(prefs.run.xpbd.sameWordGap == 96 && prefs.run.report && prefs.solverPanel.value("tab").toInt() == 1,
+      "Existing per-font solver preferences must be carried into the full Mushaf record");
+  require(QSettings().allKeys() == beforeLoad, "Reading an old record must never write settings");
+
+  auto& run = prefs.run;
+  run.layout = "qpc_v1_layout";
+  run.justifier = "decl-policy";
+  run.style = "sclx";
+  run.stretchPolicy = "stretch-test";
+  run.shrinkPolicy = "shrink-test";
+  run.pageLayout.emplace().leftMargin = 400;
+  run.emScale = 1.25;
+  run.force = true;
+  run.tajweed = true;
+  run.disabledLookups = {"disabled-test"};
+  prefs.pageFittingByEngine.insert("madina", "xscale");
+  prefs.texPreview = true;
+  saveMushafPreferences(fontA, prefs);
+  const auto reopened = loadMushafPreferences(fontA);
+  require(digitalkhatt::writePortableSettings(reopened.run) == digitalkhatt::writePortableSettings(run),
+      "The entire portable Mushaf run must survive saving and reopening the font");
+  require(reopened.pageFittingByEngine == prefs.pageFittingByEngine && reopened.texPreview,
+      "VMF-only state must also survive saving and reopening");
+  const auto other = loadMushafPreferences(fontB);
+  require(other.run.layout == "qpc_v2_layout" && !other.run.pageLayout && !other.run.force &&
+          other.run.disabledLookups.empty() && !other.texPreview && other.run.xpbd.sameWordGap == 80,
+      "A font with the same project filename must have independent Mushaf settings");
+}
 }
 
 int main(int argc, char** argv) {
@@ -37,17 +99,17 @@ int main(int argc, char** argv) {
   QSettings::setDefaultFormat(QSettings::IniFormat);
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, preferences.path());
   try {
-    QSettings().setValue("SolverTuning/rehWaw.belowTipFallback", false);
-    {
-      digitalkhatt::layout::OptParams migrated;
-      SolverParametersWidget legacy(migrated);
-      require(!migrated.rehWaw.oneDotBelowTip && !migrated.rehWaw.twoDotsBelowTip &&
-              !QSettings().contains("SolverTuning/rehWaw.belowTipFallback"),
-          "The former shared fallback setting must migrate to both independent dot choices");
-    }
+    const auto fontA = preferences.filePath("a/font.mp");
+    const auto fontB = preferences.filePath("b/font.mp");
+    testMushafPreferences(fontA, fontB);
     QSettings().clear();
+    QSettings().setValue("SolverTuning/rehWaw.belowTipFallback", false);
+    const auto initialKeys = QSettings().allKeys();
     digitalkhatt::layout::OptParams params;
-    SolverParametersWidget widget(params);
+    SolverPanelForFont widget(params, fontA);
+    require(params.rehWaw.oneDotBelowTip && params.rehWaw.twoDotsBelowTip,
+        "New font settings must start at defaults regardless of old global settings");
+    auto* save = field<QPushButton>(widget, "saveSolverSettings");
     auto* collisionMarks = field<QLineEdit>(widget, "additionalCollisionMarks");
     require(params.additionalCollisionMarks == std::vector<std::string>{"smallalef.isol"},
         "Small isolated Alef must be a default collision-only mark");
@@ -57,14 +119,22 @@ int main(int argc, char** argv) {
         "The editable collision-only list must accept names and remove duplicates");
     {
       digitalkhatt::layout::OptParams restored;
-      SolverParametersWidget copy(restored);
+      SolverPanelForFont unsaved(restored, fontA);
+      require(restored.additionalCollisionMarks == std::vector<std::string>{"smallalef.isol"} &&
+              QSettings().allKeys() == initialKeys,
+          "Opening and editing the panel must leave preferences alone before Save Settings");
+    }
+    save->click();
+    {
+      digitalkhatt::layout::OptParams restored;
+      SolverPanelForFont copy(restored, fontA);
       require(restored.additionalCollisionMarks == params.additionalCollisionMarks,
-          "Additional collision marks must persist independently of font classes");
+          "Save Settings must persist additions for this font");
       auto* empty = field<QLineEdit>(copy, "additionalCollisionMarks");
       empty->clear();
-      QMetaObject::invokeMethod(empty, "editingFinished", Qt::DirectConnection);
+      field<QPushButton>(copy, "saveSolverSettings")->click();
       digitalkhatt::layout::OptParams disabled;
-      SolverParametersWidget noAdditions(disabled);
+      SolverPanelForFont noAdditions(disabled, fontA);
       require(disabled.additionalCollisionMarks.empty(), "An explicitly empty list must survive reloading");
     }
     QMetaObject::invokeMethod(collisionMarks, "editingFinished", Qt::DirectConnection);
@@ -166,10 +236,24 @@ int main(int argc, char** argv) {
     special->click();
     require(!special->isChecked() && params.toggles.rehWawBehPlacement,
         "Collapsing placement settings must leave the placement option enabled");
-    QSettings().sync();
+    const int saved = widget.saves;
+    save->click();
+    require(widget.saves == saved + 1, "The button must request saving current Mushaf settings");
+
+    digitalkhatt::layout::OptParams other;
+    SolverPanelForFont otherFont(other, fontB);
+    require(other.differentLineGap == 250 && !other.toggles.downwardEscape && other.rehWaw.oneDotBelowTip,
+        "Another font must keep its own settings even if the project filename matches");
+    auto* otherGap = field<QDoubleSpinBox>(otherFont, "differentLineGap");
+    otherGap->findChild<QLineEdit*>()->setText("260");
+    field<QPushButton>(otherFont, "saveSolverSettings")->click();
+    digitalkhatt::layout::OptParams savedOther;
+    SolverPanelForFont reopenedOther(savedOther, fontB);
+    require(savedOther.differentLineGap == 260, "Save Settings must commit pending numeric edits");
+    field<QDoubleSpinBox>(widget, "differentLineGap")->setValue(315);
 
     digitalkhatt::layout::OptParams restored;
-    SolverParametersWidget reopened(restored);
+    SolverPanelForFont reopened(restored, fontA);
     require(!restored.toggles.waqfEscape && restored.toggles.waqfPlacement,
         "The disabled fallback choice must survive reopening independently of initial placement");
     require(restored.waqfMinHeight == 800,
@@ -177,7 +261,7 @@ int main(int argc, char** argv) {
     require(restored.compliance.extraLineSpacing == 2.5,
         "Extra line spacing compliance must survive reopening the panel");
     require(restored.differentLineGap == 300 && restored.differentWordGap == 120,
-        "Independent line and word gaps must survive reopening the panel");
+        "Unsaved edits and saves from another font must leave the saved gaps alone");
     require(restored.toggles.downwardEscape && restored.downwardEscape.repeatedCollisions == 7 &&
             restored.downwardEscape.maxDescentPercent == 140 && restored.downwardEscape.maxBelowBasePercent == 180,
         "Independent escape and both descent bounds must survive reopening the GUI");
@@ -212,10 +296,10 @@ int main(int argc, char** argv) {
 
     if (argc > 1) {
       QSettings().clear();
-      QSettings().setValue("SolverTuning/ui.placementSection", 4);
-      QSettings().setValue("SolverTuning/toggle.rehWawBehPlacement", true);
       digitalkhatt::layout::OptParams defaults;
-      SolverParametersWidget preview(defaults);
+      defaults.toggles.rehWawBehPlacement = true;
+      SolverParametersWidget preview(defaults, {});
+      field<QToolButton>(preview, "ui.placementSection.header.4")->click();
       preview.resize(460, 1200);
       preview.show();
       app.processEvents();

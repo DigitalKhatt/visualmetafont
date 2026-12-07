@@ -3,51 +3,6 @@
 #include <algorithm>
 #include <QtWidgets>
 
-namespace {
-struct IntegerField {
-  const char* key;
-  int digitalkhatt::PageLayout::* member;
-};
-constexpr IntegerField fields[] = {
-    {"PageWidth", &digitalkhatt::PageLayout::pageWidth},
-    {"PageHeight", &digitalkhatt::PageLayout::pageHeight},
-    {"LeftMargin", &digitalkhatt::PageLayout::leftMargin},
-    {"RightMargin", &digitalkhatt::PageLayout::rightMargin},
-    {"TopSpace", &digitalkhatt::PageLayout::topSpace},
-    {"BottomMargin", &digitalkhatt::PageLayout::bottomMargin},
-    {"InterLineSpacing", &digitalkhatt::PageLayout::lineSpacing}};
-}
-
-digitalkhatt::PageLayout loadPageLayoutSettings() {
-  digitalkhatt::PageLayout layout;
-  QSettings settings;
-  settings.beginGroup("Layout");
-  for (const auto& field : fields)
-    layout.*field.member = settings.value(field.key, layout.*field.member).toInt();
-  layout.paperWidthMM = settings.value("PaperWidthMM", layout.paperWidthMM).toDouble();
-  layout.paperHeightMM = settings.value("PaperHeightMM", layout.paperHeightMM).toDouble();
-  layout.centerLines = settings.value("CenterLines", layout.centerLines).toBool();
-  layout.matchBottomMarginToHeight();
-  layout.matchPaperAspectRatio();
-  try { layout.validate(); }
-  catch (const std::exception& error) {
-    qWarning() << "Ignoring invalid saved page layout:" << error.what();
-    layout = {};
-  }
-  return layout;
-}
-
-void savePageLayoutSettings(const digitalkhatt::PageLayout& layout) {
-  layout.validate();
-  QSettings settings;
-  settings.beginGroup("Layout");
-  for (const auto& field : fields) settings.setValue(field.key, layout.*field.member);
-  settings.setValue("PaperWidthMM", layout.paperWidthMM);
-  settings.setValue("PaperHeightMM", layout.paperHeightMM);
-  settings.setValue("CenterLines", layout.centerLines);
-  settings.sync();
-}
-
 PageLayoutDialog::PageLayoutDialog(const digitalkhatt::PageLayout& layout, QWidget* parent)
     : QDialog(parent) {
   setWindowTitle(tr("Page layout"));

@@ -783,7 +783,7 @@ void LayoutWindow::compareWithOldMadinah(bool isQPC, bool isImage) {
   int lineWidth = m_otlayout->textWidth() << OtLayout::SCALEBY;
 
   {
-    double emScale = OtLayout::EMSCALE;
+    double emScale = fontScale();
     QString textt = currentQuranText[pageNumber - 1];
 
     auto lines = textt.split(char(10), Qt::SkipEmptyParts);

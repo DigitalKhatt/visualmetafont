@@ -9,8 +9,7 @@
 // #include <QtWidgets>
 #include <qcombobox.h>
 
-#include <digitalkhatt/layout/OptParams.h>
-
+#include "MushafPreferences.h"
 #include "OtLayout.h"
 
 Q_DECLARE_METATYPE(JustType)
@@ -120,6 +119,9 @@ class LayoutWindow : public QMainWindow {
   bool exportpdf();
   bool generateAllQuranTexBreaking();
   bool generateMushaf(bool isHTML);
+  digitalkhatt::MushafRunOptions mushafRunOptions();
+  void saveMushafSettings();
+  double fontScale() const;
   bool generateMadinaVARHTML();
   bool generateLayoutInfo();
   void compareWithQPC();
@@ -218,6 +220,7 @@ class LayoutWindow : public QMainWindow {
   bool tajweedEnabled = true;
   bool isDark = false;
 
+  MushafPreferences m_mushafPreferences;
   digitalkhatt::layout::OptParams m_solverParams;
 
   QComboBox* mushafLayouts;
