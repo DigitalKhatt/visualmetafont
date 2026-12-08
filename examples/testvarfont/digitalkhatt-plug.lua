@@ -365,10 +365,6 @@ function shape(head, firstnode, run)
   local shaped
   if run.linewidth then
     local width = run.linewidth / fontdata.hb.scale
-    local feat = hb.Feature.new("shr1")
-    feat.value = 1
-    feat.start = 1
-    features[#features + 1] = feat
     shaped = hb.shape_justify(hbfont, buf, features, shapers, width)
   else
     shaped = hb.shape_full(hbfont, buf, features, shapers)
