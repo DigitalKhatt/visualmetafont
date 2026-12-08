@@ -13,13 +13,18 @@ static int lua_geti (lua_State *L, int index, lua_Integer i) {
 }
 #endif
 
-static int shape_full (lua_State *L) {
+static int shape (lua_State *L, int justify) {
   Font *font = (Font *)luaL_checkudata(L, 1, "dkharfbuzz.Font");
   Buffer *buf = (Buffer *)luaL_checkudata(L, 2, "dkharfbuzz.Buffer");
   unsigned int i;
   luaL_checktype(L, 3, LUA_TTABLE);
   luaL_checktype(L, 4, LUA_TTABLE);
 
+  float minimum = 0, maximum = 0;
+  if (justify) {
+    minimum = (float)luaL_checknumber(L, 5);
+    maximum = (float)luaL_optnumber(L, 6, minimum);
+  }
   unsigned int num_features = lua_rawlen(L, 3);
   Feature *features = (Feature *) malloc (num_features * sizeof(hb_feature_t));
 
@@ -41,13 +46,28 @@ static int shape_full (lua_State *L) {
     }
   }
 
-  // Shape text
-  lua_pushboolean(L, hb_shape_full(*font, *buf, features, num_features, shapers));
+  if (justify) {
+    float advance = 0, value = 0;
+    hb_tag_t axis = HB_TAG_NONE;
+    lua_pushboolean(L, hb_shape_justify(*font, *buf, features, num_features, shapers,
+                                       minimum, maximum, &advance, &axis, &value));
+    lua_pushnumber(L, advance);
+  } else {
+    lua_pushboolean(L, hb_shape_full(*font, *buf, features, num_features, shapers));
+  }
 
   free(features);
   free(shapers);
 
-  return 1;
+  return justify ? 2 : 1;
+}
+
+static int shape_full (lua_State *L) {
+  return shape(L, 0);
+}
+
+static int shape_justify (lua_State *L) {
+  return shape(L, 1);
 }
 
 static int version (lua_State *L) {
@@ -68,6 +88,7 @@ static int list_shapers (lua_State *L) {
 
 static const struct luaL_Reg lib_table [] = {
   {"shape_full", shape_full},
+  {"shape_justify", shape_justify},
   {"version", version},
   {"shapers", list_shapers},
   {NULL, NULL}

@@ -68,16 +68,6 @@ static int buffer_set_flags(lua_State *L) {
   return 0;
 }
 
-static int buffer_set_justify(lua_State* L) {
-    Buffer* b = (Buffer*)luaL_checkudata(L, 1, "dkharfbuzz.Buffer");
-
-    int l = luaL_checknumber(L, 2);
-
-    hb_buffer_set_justify(*b, l);
-
-    return 0;
-}
-
 static int buffer_get_language(lua_State *L) {
   Buffer *b = (Buffer *)luaL_checkudata(L, 1, "dkharfbuzz.Buffer");
 
@@ -345,7 +335,6 @@ static const struct luaL_Reg buffer_methods[] = {
   { "get_cluster_level", buffer_get_cluster_level },
   { "set_cluster_level", buffer_set_cluster_level },
   { "pre_allocate", buffer_pre_allocate },
-  { "set_justify", buffer_set_justify },  
   { NULL, NULL }
 };
 
