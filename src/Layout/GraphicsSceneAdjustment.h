@@ -19,8 +19,14 @@ class GraphicsSceneAdjustment : public QGraphicsScene {
   void setPageLayout(const digitalkhatt::PageLayout& layout);
   QRectF pageRect() const;
 
+ protected:
+  void mouseReleaseEvent(QGraphicsSceneMouseEvent* event) override;
+
  private:
+  void updateSceneBounds();
+
   bool isDrawBackground;
   bool isDark;
   digitalkhatt::PageLayout layout_;
+  bool boundsUpdatePending_ = false;
 };

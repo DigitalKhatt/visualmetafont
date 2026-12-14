@@ -4,12 +4,10 @@
  * See LICENSE in the repository root for the full license text.
  */
 
+#include "OtLayout.h"
 #include "GraphicsSceneAdjustment.h"
 
 #include <QPainter>
-
-#include "LayoutWindow.h"
-#include "OtLayout.h"
 
 GraphicsSceneAdjustment::GraphicsSceneAdjustment(bool isDrawBackground, bool isDark, QObject* parent)
     : isDrawBackground(isDrawBackground), isDark(isDark), QGraphicsScene(parent) {
@@ -26,6 +24,22 @@ QRectF GraphicsSceneAdjustment::pageRect() const {
 
 void GraphicsSceneAdjustment::setPageLayout(const digitalkhatt::PageLayout& layout) {
   layout_ = layout;
+  // Changing the scroll range can make QGraphicsView replay the current move
+  // with different scene coordinates, recursively editing the same anchor.
+  if (mouseGrabberItem()) {
+    boundsUpdatePending_ = true;
+    return;
+  }
+  updateSceneBounds();
+}
+
+void GraphicsSceneAdjustment::mouseReleaseEvent(QGraphicsSceneMouseEvent* event) {
+  QGraphicsScene::mouseReleaseEvent(event);
+  if (boundsUpdatePending_ && !mouseGrabberItem()) updateSceneBounds();
+}
+
+void GraphicsSceneAdjustment::updateSceneBounds() {
+  boundsUpdatePending_ = false;
   const double border = 20 * (1 << OtLayout::SCALEBY);
   setSceneRect(pageRect().united(itemsBoundingRect()).adjusted(-border, -border, border, border));
   invalidate(sceneRect(), QGraphicsScene::BackgroundLayer);

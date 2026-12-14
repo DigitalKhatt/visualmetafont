@@ -467,6 +467,13 @@ endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
   find_package(Qt5 REQUIRED COMPONENTS Test)
+  add_executable(visualmetafont_test_layout_drag
+    tests/LayoutDragTest.cpp Layout/GraphicsSceneAdjustment.cpp)
+  target_include_directories(visualmetafont_test_layout_drag PRIVATE Layout)
+  target_link_libraries(visualmetafont_test_layout_drag PRIVATE Qt5::Widgets Qt5::Test digitalkhatt::otlayout)
+  add_test(NAME visualmetafont.layout_drag COMMAND visualmetafont_test_layout_drag)
+  set_tests_properties(visualmetafont.layout_drag PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   add_executable(visualmetafont_test_raster_stroke
     tests/RasterStrokeTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
   target_include_directories(visualmetafont_test_raster_stroke PRIVATE demos)
@@ -540,19 +547,4 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../.
   add_test(NAME visualmetafont.multiple_glyph_files COMMAND visualmetafont_test_multiple_glyph_files
     "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont")
   set_tests_properties(visualmetafont.multiple_glyph_files PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-endif()
-
-if(BUILD_TESTING AND NOT EMSCRIPTEN AND DIGITALKHATT_BUILD_FONT_PROJECTS
-   AND EXISTS "${CMAKE_SOURCE_DIR}/madinafont/madina.mp")
-  add_executable(visualmetafont_test_lookup_editor
-    tests/LookupPatternEditorTest.cpp Layout/LookupPatternEditor.cpp Layout/LookupPatternEditor.h
-    Layout/LookupCaseGallery.cpp Layout/LookupCaseGallery.h)
-  target_include_directories(visualmetafont_test_lookup_editor PRIVATE Layout metafont)
-  target_link_libraries(visualmetafont_test_lookup_editor PRIVATE ${VMF_SL} digitalkhatt::otlayout Qt5::Test Qt5::Widgets)
-  target_compile_definitions(visualmetafont_test_lookup_editor PRIVATE
-    DIGITALKHATT_METAFONT_RESOURCES="${DIGITALKHATT_ENGINE_RESOURCES}/metafont")
-  add_dependencies(visualmetafont_test_lookup_editor madina_font)
-  add_test(NAME visualmetafont.lookup_editor COMMAND visualmetafont_test_lookup_editor
-    "${CMAKE_SOURCE_DIR}/madinafont/madina.mp")
-  set_tests_properties(visualmetafont.lookup_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

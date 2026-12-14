@@ -10,7 +10,6 @@
 #include "QPainter"
 #include "LayoutWindow.h"
 #include <QGraphicsSceneMouseEvent>
-#include "qdebug.h"
 
 GlyphItem::GlyphItem(double xscale, double yscale, GlyphVis* glyph,
                      LayoutWindow* layoutWindow, GlyphParameters parameters,
@@ -62,30 +61,16 @@ void GlyphItem::mousePressEvent(QGraphicsSceneMouseEvent* event) {
   lastdiff = QPoint(0, 0);
 }
 
-void GlyphItem::mouseMoveEvent(QGraphicsSceneMouseEvent* event)
-{
-
-  Qt::KeyboardModifiers modifiers = event->modifiers();
-
-  QPointF diff = event->scenePos() - lastPos;
-
-  diff = QPoint(diff.x() / m_scale, diff.y() / m_scale);
-
-  QPoint newdiff(diff.x(), -diff.y());
-
-  //qDebug() << "newdiff" << newdiff << "lastdiff : " << lastdiff;
-
-  QPoint disp = newdiff - lastdiff;
-
+void GlyphItem::mouseMoveEvent(QGraphicsSceneMouseEvent* event) {
+  const QPointF diff = event->scenePos() - lastPos;
+  const QPoint newdiff(static_cast<int>(diff.x() / m_scale),
+                       static_cast<int>(-diff.y() / m_scale));
+  const QPoint disp = newdiff - lastdiff;
+  if (disp.isNull()) return;
   lastdiff = newdiff;
 
   m_layoutWindow->setParameter(m_glyph->charcode, m_lookup, m_subtable,
-                               m_glyph->charcode, m_baseChar, disp,
-                               modifiers);
-
-
-
-  //glyph->setProperty(param.name.toLatin1(), pair);
+                               m_glyph->charcode, m_baseChar, disp, event->modifiers());
 }
 
 GlyphItem::~GlyphItem()
