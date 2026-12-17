@@ -192,6 +192,8 @@ set(GlyphCommands
 set(GlyphWindow
   NativeTreeCheckboxes.cpp
   glyphwindow/componentitem.cpp
+  glyphwindow/positioninganchors.cpp
+  glyphwindow/positioninganchors.hpp
   glyphwindow/contouritem.cpp
   glyphwindow/glyphparametercontroller.cpp
   glyphwindow/glyphscene.cpp
@@ -511,11 +513,17 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../.
     "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp")
   set_tests_properties(visualmetafont.madina_axis_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(visualmetafont_test_anchor_display
-    tests/AnchorDisplayTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
+    tests/AnchorDisplayTest.cpp tests/PositioningAnchorsTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
   target_include_directories(visualmetafont_test_anchor_display PRIVATE demos)
   target_link_libraries(visualmetafont_test_anchor_display PRIVATE ${VMF_SL} Qt5::Test)
   add_test(NAME visualmetafont.anchor_display COMMAND visualmetafont_test_anchor_display)
   set_tests_properties(visualmetafont.anchor_display PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  if(DIGITALKHATT_BUILD_FONT_PROJECTS)
+    add_dependencies(visualmetafont_test_anchor_display madina_font)
+    add_test(NAME visualmetafont.positioning_anchors COMMAND visualmetafont_test_anchor_display
+      --positioning "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont" "$<TARGET_FILE:madina_font>")
+    set_tests_properties(visualmetafont.positioning_anchors PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endif()
   add_executable(visualmetafont_test_metapost_editor
     tests/MetaPostEditorTest.cpp ${GlyphWindow} ${Demos} ${Resource_Files})
   target_include_directories(visualmetafont_test_metapost_editor PRIVATE demos)

@@ -50,6 +50,29 @@ engine, then run `ctest --test-dir build/headless -C Release -R installed_font_p
 The check installs the engine into a temporary prefix, moves it, and builds
 the font against that installation.
 
+## Editing calculated anchors
+
+Open a glyph and enable **Calculated anchors** in the **Anchors** dock.
+The first use loads the project’s native font plugin and `features.fea`.
+The selector lists the mark-to-base and mark-to-mark lookups covering the
+glyph, including attachments used by contextual rules. Coverage alone
+does not imply that a lookup will apply in every word.
+
+- Select a lookup, then select a class in the list or on the drawing. A teal
+  diamond shows its current position. For a selected adjusted anchor, a
+  dashed line connects the unadjusted point to the diamond. Hover to see
+  the subtable, role, calculation source, coordinates and saved offset.
+- Change the width to inspect how the anchor follows the drawing. Drag the
+  diamond or its label to change the shared offset. Use **Only selected**
+  when several anchors coincide.
+- Releasing the mouse writes the offset to `parameters.json` immediately.
+  It applies to this glyph, lookup, subtable, class and role at all widths.
+  The glyph source stays unchanged. **Reset offset**, **Undo** and **Redo**
+  also update the file immediately.
+- If the same offset has unsaved edits in the positioning window, save those
+  edits there first. Use the reload button to reread the features and
+  adjustments after editing the files externally.
+
 ## Precomputed layout formats
 
 **Generate Layout Info** writes these files under the font project's `output/`:

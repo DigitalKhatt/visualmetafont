@@ -13,6 +13,7 @@
 
 # include "mplibps.h"
 #include "glyph.hpp"
+#include "positioninganchors.hpp"
 #include "knotcontrolleditem.hpp"
 
 
@@ -70,8 +71,14 @@ private:
     QString key;
     QGraphicsPathItem* marker;
     int type;
+    QGraphicsPathItem* origin = nullptr;
+    QGraphicsLineItem* offset = nullptr;
   };
   QVector<AnchorLabel> anchorLabelItems;
+  void appendAnchor(QString key, QString name, int type, QPointF point, QString detail,
+                    const PositioningAnchors::Anchor* adjustment = nullptr);
+  void setPositioningAnchors(const QVector<PositioningAnchors::Anchor>& anchors);
+  void moveAnchor(AnchorLabel& anchor, QPointF point);
   QSet<QString> hiddenAnchorKeys_;
   QString selectedAnchorKey_;
   int anchorLabelMode_ = 0;

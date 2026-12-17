@@ -183,6 +183,93 @@ bool ContourItem::hasEditablePaths() const {
   return false;
 }
 
+void ContourItem::appendAnchor(QString key, QString name, int type, QPointF point, QString detail,
+                               const PositioningAnchors::Anchor* adjustment) {
+  auto* text = new AnchorTextItem(anchorLabels);
+  text->setFlag(QGraphicsItem::ItemIgnoresTransformations);
+  text->setAcceptedMouseButtons(Qt::LeftButton);
+  text->setFlag(QGraphicsItem::ItemIsSelectable);
+  text->setData(SourceLinks::KeysRole,QStringList{key});
+  text->setText(name);
+  text->setBrush(QApplication::palette().text());
+  text->setToolTip(detail);
+  text->setData(0, "anchorLabel");
+  auto* leader = new QGraphicsLineItem(anchorLabels);
+  QPen leaderPen(QColor(110, 110, 120, 170));
+  leaderPen.setCosmetic(true);
+  leader->setPen(leaderPen);
+  leader->setZValue(-1);
+  leader->setAcceptedMouseButtons(Qt::NoButton);
+  leader->setData(0, "anchorLeader");
+  leader->setData(SourceLinks::KeysRole,
+                  QStringList{key});
+  auto* marker = adjustment ? new QGraphicsPathItem(anchorLabels) : new AnchorMarkerItem(anchorLabels);
+  QPainterPath cross;
+  cross.moveTo(-3, 0); cross.lineTo(3, 0);
+  cross.moveTo(0, -3); cross.lineTo(0, 3);
+  marker->setPath(cross);
+  marker->setPen(leaderPen);
+  marker->setPos(point);
+  marker->setFlag(QGraphicsItem::ItemIgnoresTransformations);
+  marker->setAcceptedMouseButtons(Qt::LeftButton);
+  marker->setFlag(QGraphicsItem::ItemIsSelectable);
+  marker->setData(SourceLinks::KeysRole,QStringList{key});
+  marker->setData(0, "anchorMarker");
+  anchorLabelItems.append(
+      {point, text, leader, key, marker, type});
+  if (!adjustment) return;
+  auto& label = anchorLabelItems.last();
+  const QColor color("#168c9e");
+  QPainterPath diamond;
+  diamond.addPolygon(QPolygonF{QVector<QPointF>{{0,-6},{6,0},{0,6},{-6,0},{0,-6}}});
+  marker->setPath(diamond);
+  marker->setBrush(color);
+  marker->setToolTip(detail);
+  for (QGraphicsItem* item : {static_cast<QGraphicsItem*>(text), static_cast<QGraphicsItem*>(marker)}) {
+    item->setCursor(Qt::SizeAllCursor);
+    item->setData(1, key);
+  }
+  label.origin = new QGraphicsPathItem(anchorLabels);
+  label.origin->setFlag(QGraphicsItem::ItemIgnoresTransformations);
+  label.origin->setPos(adjustment->calculated);
+  QPainterPath circle;
+  circle.addEllipse(QPointF{}, 4, 4);
+  label.origin->setPath(circle);
+  label.offset = new QGraphicsLineItem(QLineF(adjustment->calculated, point), anchorLabels);
+  QPen pen(color);
+  pen.setCosmetic(true);
+  label.origin->setPen(pen);
+  pen.setStyle(Qt::DashLine);
+  label.offset->setPen(pen);
+  label.offset->setZValue(-1);
+  label.offset->setAcceptedMouseButtons(Qt::NoButton);
+  label.origin->setAcceptedMouseButtons(Qt::NoButton);
+}
+
+void ContourItem::setPositioningAnchors(const QVector<PositioningAnchors::Anchor>& anchors) {
+  if (!anchorLabels) return;
+  for (int i = anchorLabelItems.size()-1; i >= 0; --i) {
+    auto& item = anchorLabelItems[i];
+    if (!item.origin) continue;
+    delete item.text;
+    delete item.leader;
+    delete item.marker;
+    delete item.origin;
+    delete item.offset;
+    anchorLabelItems.removeAt(i);
+  }
+  for (const auto& a : anchors) appendAnchor(a.key, a.name, 7, a.resolved, a.detail, &a);
+}
+
+void ContourItem::moveAnchor(AnchorLabel& anchor, QPointF point) {
+  anchor.point = point;
+  anchor.marker->setPos(point);
+  anchor.offset->setLine(QLineF(anchor.origin->pos(), point));
+  anchor.offset->setVisible(true);
+  anchor.origin->setVisible(true);
+  layoutAnchorLabels();
+}
+
 void ContourItem::setAnchorDisplayState(const QSet<QString>& hidden, int labelMode,
                                         const QString& selected) {
   hiddenAnchorKeys_ = hidden;
@@ -194,14 +281,18 @@ void ContourItem::setAnchorsVisible(bool visible) {
   if (anchorLabels) anchorLabels->setVisible(visible);
   QSet<QString> allNames, visibleNames;
   for (auto& anchor : anchorLabelItems) {
-    allNames.insert(anchor.text->text());
+    if (!anchor.origin) allNames.insert(anchor.text->text());
     const bool show = visible && !hiddenAnchorKeys_.contains(anchor.key);
     const bool text = show && (anchorLabelMode_ == 0 ||
                                (anchorLabelMode_ == 1 && anchor.key == selectedAnchorKey_));
     anchor.marker->setVisible(show);
     anchor.text->setVisible(text);
     anchor.leader->setVisible(false);
-    if (show) visibleNames.insert(anchor.text->text());
+    if (anchor.origin) {
+      const bool adjusted = show && anchor.key == selectedAnchorKey_ && anchor.point != anchor.origin->pos();
+      anchor.origin->setVisible(adjusted);
+      anchor.offset->setVisible(adjusted);
+    } else if (show) visibleNames.insert(anchor.text->text());
   }
   if (parampoints) {
     // Keep shared controls while any visible anchor needs them. If an association
@@ -381,38 +472,8 @@ void ContourItem::generateedge(MPFontGlyphSnapshot info, bool newelement) {
       const auto name = QString::fromStdString(anchor.name);
       anchorNames.insert(name);
       const QPointF point(anchor.x, anchor.y);
-      auto* text = new AnchorTextItem(anchorLabels);
-      text->setFlag(QGraphicsItem::ItemIgnoresTransformations);
-      text->setAcceptedMouseButtons(Qt::LeftButton);
-      text->setFlag(QGraphicsItem::ItemIsSelectable);
-      text->setData(SourceLinks::KeysRole,QStringList{SourceLinks::anchorKey(name,anchor.type)});
-      text->setText(name);
-      text->setBrush(QApplication::palette().text());
-      text->setToolTip(tr("Computed anchor: %1").arg(name));
-      text->setData(0, "anchorLabel");
-      auto* leader = new QGraphicsLineItem(anchorLabels);
-      QPen leaderPen(QColor(110, 110, 120, 170));
-      leaderPen.setCosmetic(true);
-      leader->setPen(leaderPen);
-      leader->setZValue(-1);
-      leader->setAcceptedMouseButtons(Qt::NoButton);
-      leader->setData(0, "anchorLeader");
-      leader->setData(SourceLinks::KeysRole,
-                      QStringList{SourceLinks::anchorKey(name, anchor.type)});
-      auto* marker = new AnchorMarkerItem(anchorLabels);
-      QPainterPath cross;
-      cross.moveTo(-3, 0); cross.lineTo(3, 0);
-      cross.moveTo(0, -3); cross.lineTo(0, 3);
-      marker->setPath(cross);
-      marker->setPen(leaderPen);
-      marker->setPos(point);
-      marker->setFlag(QGraphicsItem::ItemIgnoresTransformations);
-      marker->setAcceptedMouseButtons(Qt::LeftButton);
-      marker->setFlag(QGraphicsItem::ItemIsSelectable);
-      marker->setData(SourceLinks::KeysRole,QStringList{SourceLinks::anchorKey(name,anchor.type)});
-      marker->setData(0, "anchorMarker");
-      anchorLabelItems.append(
-          {point, text, leader, SourceLinks::anchorKey(name, anchor.type), marker, anchor.type});
+      appendAnchor(SourceLinks::anchorKey(name, anchor.type), name, anchor.type, point,
+                   tr("Computed anchor: %1").arg(name));
     }
     std::sort(anchorLabelItems.begin(), anchorLabelItems.end(), [](const auto& a, const auto& b) {
       if (a.point.y() != b.point.y()) return a.point.y() > b.point.y();

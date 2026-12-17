@@ -242,6 +242,8 @@ QString anchorTypeName(int type) {
       return QObject::tr("Exit RTL");
     case 6:
       return QObject::tr("General");
+    case 7:
+      return QObject::tr("Positioning");
     default:
       return QString::number(type);
   }
@@ -263,6 +265,71 @@ void GlyphWindow::createAnchorsView() {
   anchorLabelMode->addItems({tr("All labels"), tr("Selected label"), tr("No labels")});
   options->addWidget(anchorLabelMode, 1);
   layout->addLayout(options);
+  auto* positioning = new QCheckBox(tr("Calculated anchors"));
+  positioning->setObjectName("calculatedAnchors");
+  positioning->setToolTip(tr("Show positioning anchors from the font’s mark attachment lookups"));
+  auto* lookup = new QComboBox;
+  lookup->setObjectName("anchorLookup");
+  lookup->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  lookup->setMinimumContentsLength(10);
+  resetOffset = new QPushButton(tr("Reset offset"));
+  resetOffset->setObjectName("resetAnchorOffset");
+  resetOffset->setEnabled(false);
+  resetOffset->setToolTip(tr("Remove the selected adjustment from parameters.json"));
+  auto* actions = new QHBoxLayout;
+  actions->addWidget(lookup, 1);
+  actions->addWidget(resetOffset);
+  auto* reload = new QToolButton;
+  reload->setObjectName("reloadPositioning");
+  reload->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+  reload->setToolTip(tr("Reload positioning lookups and parameters.json"));
+  actions->addWidget(reload);
+  layout->addWidget(positioning);
+  layout->addLayout(actions);
+  lookup->hide();
+  resetOffset->hide();
+  reload->hide();
+  auto* model = PositioningAnchors::forFont(glyph->font);
+  connect(lookup, &QComboBox::currentTextChanged, scene, &GlyphScene::setPositioningLookup);
+  connect(resetOffset, &QPushButton::clicked, scene, &GlyphScene::resetPositioningAnchor);
+  connect(reload, &QToolButton::clicked, model, &PositioningAnchors::reload);
+  auto updateLookups = [this, model, positioning, lookup, reload](bool checked) {
+    if (checked) {
+      try {
+        auto names = model->lookups(glyph);
+        if (names.isEmpty()) {
+          statusBar()->showMessage(tr("No mark attachment lookups cover this glyph."), 6000);
+          positioning->setChecked(false);
+          return;
+        }
+        const QSignalBlocker blocker(lookup);
+        auto preferred = lookup->currentText();
+        if (!names.contains(preferred)) preferred = "defaultmarkposition";
+        lookup->clear();
+        lookup->addItems(names);
+        if (names.contains(preferred)) lookup->setCurrentText(preferred);
+      } catch (const std::exception& e) {
+        statusBar()->showMessage(QString::fromUtf8(e.what()), 10000);
+        positioning->setChecked(false);
+        return;
+      }
+    }
+    lookup->setVisible(checked);
+    resetOffset->setVisible(checked);
+    reload->setVisible(checked);
+    scene->setPositioningLookup(checked ? lookup->currentText() : QString());
+  };
+  connect(positioning, &QCheckBox::toggled, this, [this, positioning, updateLookups](bool checked) {
+    updateLookups(checked);
+    if (positioning->isChecked()) glyph->font->setAnchorsVisible(true);
+  });
+  connect(model, &PositioningAnchors::reloaded, this, [positioning, updateLookups] {
+    if (positioning->isChecked()) updateLookups(true);
+  });
+  connect(model, &PositioningAnchors::saved, this, [this, positioning](const QString& name) {
+    if (positioning->isChecked() && name == glyph->name())
+      statusBar()->showMessage(tr("Saved adjustment to parameters.json"), 4000);
+  });
   anchorFilter = new QLineEdit;
   anchorFilter->setObjectName("anchorFilter");
   anchorFilter->setPlaceholderText(tr("Filter anchors by name or type"));
@@ -348,6 +415,7 @@ void GlyphWindow::syncAnchorSelection(const QString& key) {
   }
   anchorsView->setCurrentItem(selected);
   onlySelectedAnchor->setEnabled(selected != nullptr);
+  resetOffset->setEnabled(selected && key.startsWith("anchor:gpos:") && !scene->layerLocked(QString()));
   if (selected && !selected->isHidden()) anchorsView->scrollToItem(selected);
 }
 void GlyphWindow::refreshAnchorsView() {
@@ -383,7 +451,7 @@ void GlyphWindow::refreshAnchorsView() {
     for (const auto& layer : info.layers)
       layers.append(layer.isEmpty() ? tr("Final glyph") : layer);
     const auto position = QString("%1, %2").arg(info.point.x(), 0, 'g', 7).arg(info.point.y(), 0, 'g', 7);
-    const auto tooltip = info.name + "\n" + anchorTypeName(info.type) + " · " + position +
+    const auto tooltip = !info.detail.isEmpty() ? info.detail : info.name + "\n" + anchorTypeName(info.type) + " · " + position +
                          "\n" + tr("Layers: %1").arg(layers.join(", "));
     for (int col = 0; col < anchorsView->columnCount(); ++col) row->setToolTip(col, tooltip);
     row->setHidden(
@@ -468,6 +536,11 @@ void GlyphWindow::drawingSelectionChanged() {
     if (itemKeys.isEmpty()) continue;
     selectedKeys.append(itemKeys.first());
     sourceKeysByItem.append(itemKeys);
+  }
+  if (selectedKeys.size() == 1 && selectedKeys.first().startsWith("anchor:gpos:")) {
+    scene->highlightSourceKeys(selectedKeys);
+    statusBar()->showMessage(tr("Drag the diamond or label to save a shared offset in parameters.json"), 6000);
+    return;
   }
   const bool found = mpostEdit->highlightDeclarations(sourceKeysByItem);
   scene->highlightSourceKeys(mpostEdit->relatedKeys(selectedKeys));

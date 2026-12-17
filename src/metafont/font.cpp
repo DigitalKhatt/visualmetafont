@@ -476,6 +476,25 @@ static QString resetPictures(const QVector<QString>& pictureNames) {
   return reset;
 }
 
+// A positioning preview needs neutral glyphs even when the editor currently
+// displays an alternate. Keep its generated instances out of the drawing interpreter.
+std::unique_ptr<MPFont> Font::positioningFont() const {
+  auto result = std::make_unique<MPFont>();
+  result->initialize(initialProgram_.toLocal8Bit().toStdString(), m_path.toStdString());
+  for (auto* glyph : glyphs) definePositioningGlyph(*result, glyph);
+  return result;
+}
+
+void Font::definePositioningGlyph(MPFont& font, Glyph* glyph) const {
+  QString defaults = "save params;";
+  for (const auto& axis : project.internalParameters())
+    defaults += QString("params%1:=0;").arg(axis.metaPostIndex);
+  const auto source = glyph->source();
+  font.registerGlyphSource(glyph->name().toStdString(), source.toStdString(),
+                           glyph->beginMacroName().toStdString(), glyph->unicode());
+  font.execute((resetPictures(glyph->pictureNames) + defaults + source).toLatin1().toStdString());
+}
+
 std::string Font::executeMetaPost(std::string command) {
   command.insert(0, resetPictures(pictureNames).toStdString());
   std::vector<std::string> names;

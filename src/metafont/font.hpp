@@ -80,6 +80,8 @@ class Font : public QObject {
   bool hasGlyph(std::string_view glyphName) const;
   QString getLog();
   MPFont& mpFont();
+  std::unique_ptr<MPFont> positioningFont() const;
+  void definePositioningGlyph(MPFont&, Glyph*) const;
   QString familyName();
   QString copyright();
   std::string familyNameStd();

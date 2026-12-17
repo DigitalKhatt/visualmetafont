@@ -30,6 +30,7 @@
 #include "PageLayoutDialog.h"
 #include "font.hpp"
 #include "glyph.hpp"
+#include "positioninganchors.hpp"
 #include "qurantext/quran.h"
 // #include <QGLWidget>
 
@@ -1266,18 +1267,11 @@ bool LayoutWindow::save() {
   auto parametersFileName =
       QDir(m_font->currentDir()).filePath("parameters.json");
 
-  ParameterJsonObject parametersObject;
-  m_otlayout->saveParameters(parametersObject);
-  std::string buffer;
-  if (writeParameterJson(parametersObject, buffer)) {
+  try {
+    PositioningAnchors::saveLayout(parametersFileName, *m_otlayout);
+  } catch (const std::exception& error) {
     QApplication::restoreOverrideCursor();
-    return false;
-  }
-  QSaveFile file(parametersFileName);
-  if (!file.open(QIODevice::WriteOnly) ||
-      file.write(buffer.data(), static_cast<qint64>(buffer.size())) != static_cast<qint64>(buffer.size()) ||
-      !file.commit()) {
-    QApplication::restoreOverrideCursor();
+    statusBar()->showMessage(QString::fromUtf8(error.what()), 6000);
     return false;
   }
 
@@ -1285,6 +1279,7 @@ bool LayoutWindow::save() {
   setWindowModified(false);
   positioningExternalDirty_ = false;
   if (lookupUndo_) lookupUndo_->setClean();
+  PositioningAnchors::forFont(m_font)->reload();
   return true;
 }
 
@@ -2500,6 +2495,9 @@ void LayoutWindow::createDockWindows() {
   otherMenu->addAction(action);
 
   m_otlayout = new OtLayout(&m_font->mpFont(), true, true);
+  auto* anchors = PositioningAnchors::forFont(m_font);
+  anchors->watchLayout(this, m_otlayout);
+  connect(anchors, &PositioningAnchors::saved, this, &LayoutWindow::layoutParameterChanged);
   m_otlayout->setPageLayout(m_mushafPreferences.run.pageLayout.value_or(digitalkhatt::PageLayout{}));
   for (const auto& name : m_mushafPreferences.run.disabledLookups)
     m_otlayout->setLookupDisabled(name, true);

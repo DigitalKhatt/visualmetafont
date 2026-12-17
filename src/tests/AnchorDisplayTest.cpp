@@ -50,9 +50,16 @@ static void labelsDoNotOverlap(GlyphView* view, int minimum = 10) {
   require(rectangles.size() >= minimum, "Computed anchors visible even from an edge cached while hidden");
 }
 
+void testPositioningAnchors(const QString&, const QString&, const QString&);
+
 int main(int argc, char** argv) {
   QApplication application(argc, argv);
   try {
+    if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == "--positioning") {
+      testPositioningAnchors(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]),
+                             argc > 4 ? QString::fromLocal8Bit(argv[4]) : QString());
+      return 0;
+    }
     QTemporaryDir temporary;
     const QDir dir(temporary.path());
     write(dir.filePath("test.mp"), "lineheight:=88;penwidth:=88;nuqta:=123.2;showAnchors:=1;\n");

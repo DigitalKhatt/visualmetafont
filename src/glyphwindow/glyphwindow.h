@@ -112,6 +112,7 @@ class GlyphWindow : public QMainWindow {
   QComboBox* anchorLabelMode = nullptr;
   QCheckBox* anchorMaster = nullptr;
   QPushButton* onlySelectedAnchor = nullptr;
+  QPushButton* resetOffset = nullptr;
 
   QButtonGroup* pointerTypeGroup;
 };

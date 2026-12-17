@@ -47,8 +47,11 @@ public:
     int type;
     QPointF point;
     QStringList layers;
+    QString detail;
   };
   QVector<AnchorInfo> anchorInfos() const;
+  void setPositioningLookup(const QString& name);
+  void resetPositioningAnchor();
   bool anchorVisible(const QString& key) const { return !hiddenAnchors_.contains(key); }
   void setAnchorVisible(const QString& key, bool visible);
   void showAllAnchors(bool visible);
@@ -144,6 +147,10 @@ private:
   bool rebuilding_ = false;
   QSet<QString> hiddenAnchors_;
   QString selectedAnchorKey_;
+  QString positioningLookup_, draggedAnchor_;
+  QPointF dragStart_;
+  void refreshPositioning();
+  QPoint dragDelta(QGraphicsSceneMouseEvent*) const;
   int anchorLabelMode_ = 0;
   void applyAnchorDisplay();
   QStringList highlightedSourceKeys_;

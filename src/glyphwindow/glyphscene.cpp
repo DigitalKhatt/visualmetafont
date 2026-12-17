@@ -54,8 +54,10 @@ void GlyphScene::setGlyph(Glyph* glyph) {
     disconnect(this->m_glyph, &Glyph::valueChanged, this, &GlyphScene::glyphValueChanged);
   }
 
+  if (m_glyph) disconnect(PositioningAnchors::forFont(m_glyph->font), nullptr, this, nullptr);
   if (m_glyph) disconnect(m_glyph->font, &Font::anchorsVisibilityChanged, this, nullptr);
   this->m_glyph = glyph;
+  positioningLookup_.clear();
   hiddenAnchors_.clear();
   selectedAnchorKey_.clear();
   qDeleteAll(referenceItems_);
@@ -120,6 +122,11 @@ void GlyphScene::setGlyph(Glyph* glyph) {
   updatePictureDecorations();
 
   connect(glyph->font, &Font::anchorsVisibilityChanged, this, [this] { emit anchorsChanged(); });
+  auto* model = PositioningAnchors::forFont(glyph->font);
+  connect(model, &PositioningAnchors::saved, this, [this](const QString& name) {
+    if (name == m_glyph->name() && !positioningLookup_.isEmpty()) setPositioningLookup(positioningLookup_);
+  });
+  connect(model, &PositioningAnchors::error, this, &GlyphScene::knotEditMessage);
   views().first()->centerOn(contour);
 }
 QString GlyphScene::pictureName() const { return contour ? contour->pictureName() : QString(); }
@@ -173,6 +180,7 @@ void GlyphScene::setFinalPositions(bool enabled) {
   QScopedValueRollback<bool> rebuilding(rebuilding_,true);
   clearSelection(); finalPositions_=enabled;
   for (auto* layer:layerContours_) layer->setFinalPositions(enabled);
+  refreshPositioning();
   refreshReferences(); updatePictureDecorations();
   highlightSourceKeys(highlightedSourceKeys_);
   emit anchorsChanged();
@@ -279,12 +287,47 @@ QVector<GlyphScene::AnchorInfo> GlyphScene::anchorInfos() const {
   for (auto layer = layerContours_.cbegin(); layer != layerContours_.cend(); ++layer)
     for (const auto& a : layer.value()->anchorLabelItems) {
       if (!byKey.contains(a.key))
-        byKey.insert(a.key, AnchorInfo{a.key, a.text->text(), a.type, a.point, {}});
+        byKey.insert(a.key, AnchorInfo{a.key, a.text->text(), a.type, a.point, {}, a.origin ? a.text->toolTip() : QString()});
       byKey[a.key].layers.append(layer.key());
     }
   QVector<AnchorInfo> result;
   for (const auto& info : byKey) result.append(info);
   return result;
+}
+void GlyphScene::refreshPositioning() {
+  draggedAnchor_.clear();
+  auto* layer = layerContours_.value(QString());
+  if (!layer) return;
+  QVector<PositioningAnchors::Anchor> anchors;
+  if (!positioningLookup_.isEmpty()) {
+    try {
+      anchors = PositioningAnchors::forFont(m_glyph->font)->anchors(m_glyph, positioningLookup_);
+    } catch (const std::exception& error) {
+      emit knotEditMessage(QString::fromUtf8(error.what()));
+    }
+  }
+  layer->setPositioningAnchors(anchors);
+}
+void GlyphScene::setPositioningLookup(const QString& name) {
+  QScopedValueRollback<bool> rebuilding(rebuilding_, true);
+  positioningLookup_ = name;
+  refreshPositioning();
+  applyAnchorDisplay();
+  highlightSourceKeys(highlightedSourceKeys_);
+  emit anchorsChanged();
+}
+void GlyphScene::resetPositioningAnchor() {
+  if (layerLocked(QString()) || !layerVisible(QString())) return;
+  for (const auto& a : layerContours_.value(QString())->anchorLabelItems)
+    if (a.origin && a.key == selectedAnchorKey_) {
+      PositioningAnchors::forFont(m_glyph->font)->adjust(m_glyph, selectedAnchorKey_, {}, true);
+      return;
+    }
+}
+QPoint GlyphScene::dragDelta(QGraphicsSceneMouseEvent* event) const {
+  auto* layer = layerContours_.value(QString());
+  return (layer->mapFromScene(event->scenePos()) -
+          layer->mapFromScene(event->buttonDownScenePos(Qt::LeftButton))).toPoint();
 }
 void GlyphScene::applyAnchorDisplay() {
   QScopedValueRollback<bool> rebuilding(rebuilding_, true);
@@ -415,6 +458,7 @@ void GlyphScene::glyphValueChanged(QString name, bool structureChanged) {
 
   const auto info=m_glyph->renderedPictures();
   for (auto* layer:layerContours_) layer->generateedge(info,structureChanged);
+  refreshPositioning();
   refreshReferences();
   updatePictureDecorations();
   highlightSourceKeys(highlightedSourceKeys_);
@@ -504,6 +548,15 @@ void GlyphScene::mouseMoveEvent(QGraphicsSceneMouseEvent* mouseEvent) {
     if (!item || item->isBlockedByModalPanel())
       return;
 
+    if (!draggedAnchor_.isEmpty()) {
+      auto* layer = layerContours_.value(QString());
+      for (auto& anchor : layer->anchorLabelItems)
+        if (anchor.key == draggedAnchor_) {
+          layer->moveAnchor(anchor, dragStart_ + dragDelta(mouseEvent));
+          mouseEvent->accept();
+          return;
+        }
+    }
     /*for (int i = 0x1; i <= 0x10; i <<= 1) {
       Qt::MouseButton button = Qt::MouseButton(i);
       mouseEvent->setButtonDownPos(button, mouseGrabberButtonDownPos.value(button, item->d_ptr->genericMapFromScene(mouseEvent->scenePos(), mouseEvent->widget())));
@@ -611,6 +664,18 @@ void GlyphScene::mousePressEvent(QGraphicsSceneMouseEvent* mouseEvent) {
       connect(m_glyph, &Glyph::valueChanged, this, &GlyphScene::recordGlyphChange);
 
       QGraphicsScene::mousePressEvent(mouseEvent);
+      draggedAnchor_.clear();
+      auto* item = mouseGrabberItem();
+      if (mouseEvent->button() == Qt::LeftButton && itemLayerEditable(item)) {
+        auto key = item->data(1).toString();
+        for (const auto& anchor : layerContours_.value(QString())->anchorLabelItems)
+          if (anchor.origin && anchor.key == key) {
+            draggedAnchor_ = key;
+            dragStart_ = anchor.point;
+            highlightSourceKeys({key});
+            break;
+          }
+      }
       break;
     }
     case AddPoint: {
@@ -634,6 +699,26 @@ void GlyphScene::mousePressEvent(QGraphicsSceneMouseEvent* mouseEvent) {
   }
 }
 void GlyphScene::mouseReleaseEvent(QGraphicsSceneMouseEvent* mouseEvent) {
+  if (!draggedAnchor_.isEmpty() && mouseEvent->button() == Qt::LeftButton) {
+    disconnect(m_glyph, &Glyph::valueChanged, this, &GlyphScene::recordGlyphChange);
+    const auto key = draggedAnchor_;
+    draggedAnchor_.clear();
+    const auto delta = dragDelta(mouseEvent);
+    const bool editable = itemLayerEditable(mouseGrabberItem());
+    // Finish the Qt gesture before saving, which rebuilds the markers in every window.
+    QGraphicsScene::mouseReleaseEvent(mouseEvent);
+    // Restore the preview before handing the gesture to the undo stack.
+    // A successful save then refreshes every view of this glyph.
+    for (auto& a : layerContours_.value(QString())->anchorLabelItems)
+      if (a.key == key) {
+        layerContours_.value(QString())->moveAnchor(a, dragStart_);
+        break;
+      }
+    applyAnchorDisplay();
+    if (editable && !delta.isNull())
+      PositioningAnchors::forFont(m_glyph->font)->adjust(m_glyph, key, delta);
+    return;
+  }
   Qt::KeyboardModifiers modifiers = mouseEvent->modifiers();
 
   bool shift = false;
