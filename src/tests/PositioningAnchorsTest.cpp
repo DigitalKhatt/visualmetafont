@@ -50,6 +50,22 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
     require(parameterBytes(dir)!=reference, "Edit the real project copy");
     meem->undoStack()->undo();
     require(parameterBytes(dir)==reference, "Undo restores the original Madina parameters byte for byte");
+
+    // The dot and its lower vowel share a lookup but have independent offsets.
+    auto* beh = font.glyphperName.value("behshape.init");
+    auto stackAnchor = [&](const QString& mark) {
+      for (const auto& a : model->anchors(beh, "rehwaw.stack.isolated"))
+        if (a.name.section(" · ", 0, 0) == mark) return a;
+      throw std::runtime_error("Missing contextual dot or vowel anchor");
+    };
+    const auto dot = stackAnchor("onedotdown");
+    const auto kasra = stackAnchor("kasra");
+    model->adjust(beh, dot.key, {1, 0});
+    require(stackAnchor("onedotdown").resolved == dot.resolved + QPoint(1, 0)
+                && stackAnchor("kasra").resolved == kasra.resolved,
+            "Editing a contextual dot leaves its kasra in place");
+    beh->undoStack()->undo();
+    require(parameterBytes(dir)==reference, "Undo preserves the other classes in the shared lookup");
   }
   // Deliberately unsorted lookup and glyph names. Use the native four-space
   // formatting and CRLF so a whole-document sort or newline conversion fails.
@@ -228,8 +244,8 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
     fixture.close();
     reload->click();
     require(top().point==QPoint(2666,437), "Reload the saved offset before reopening");
-    selector->setCurrentText("lowmarkafterwawandreh.lowmarks.l2");
-    require(selector->currentText()=="lowmarkafterwawandreh.lowmarks.l2",
+    selector->setCurrentText("rehwaw.vowel.isolated");
+    require(selector->currentText()=="rehwaw.vowel.isolated",
             "The contextual kasra adjustment is available separately");
     const auto contextual = scene->anchorInfos();
     require(std::any_of(contextual.cbegin(), contextual.cend(), [](const auto& a) {
