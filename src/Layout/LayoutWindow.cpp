@@ -718,7 +718,7 @@ void LayoutWindow::createActions() {
   stretchPolicyLabelAction = jutifyToolbar->addWidget(new QLabel(tr("Stretch policy:")));
   stretchPolicyCombo = new QComboBox;
   stretchPolicyCombo->setObjectName("stretchPolicy");
-  stretchPolicyCombo->setToolTip(tr("Stretch recipe declared by the font, used by Declarative policy. Font default follows the font's line policy."));
+  stretchPolicyCombo->setToolTip(tr("Choose none to keep natural glyphs and spaces on short lines and leave fitting to the page style."));
   stretchPolicyAction = jutifyToolbar->addWidget(stretchPolicyCombo);
   connect(stretchPolicyCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
     m_mushafPreferences.stretchPolicy = stretchPolicyCombo->currentData().toString();
@@ -1306,18 +1306,16 @@ void LayoutWindow::refreshJustificationPolicies() {
   const auto populate = [&](QComboBox* combo, const QString& selected, bool stretch) {
     const QSignalBlocker blocker(combo);
     combo->clear();
-    combo->addItem(tr("Font default"), QString());
-    if (catalog) {
-      for (const auto& recipe : stretch ? catalog->stretchPolicies : catalog->shrinkPolicies) {
-        const auto name = QString::fromStdString(recipe.name);
-        combo->addItem(name, name);
-      }
-      if (catalog->linePolicy) {
-        const auto& defaultName = stretch ? catalog->linePolicy->stretchPolicy : catalog->linePolicy->shrinkPolicy;
-        if (!defaultName.empty()) combo->setItemText(0, tr("Font default (%1)").arg(QString::fromStdString(defaultName)));
-      }
+    if (!catalog || !catalog->linePolicy) return;
+    const auto& defaultName = stretch ? catalog->linePolicy->stretchPolicy : catalog->linePolicy->shrinkPolicy;
+    // Empty item data follows the font default across feature reloads.
+    combo->addItem(tr("%1 (default)").arg(QString::fromStdString(defaultName)), QString());
+    for (const auto& recipe : stretch ? catalog->stretchPolicies : catalog->shrinkPolicies) {
+      if (recipe.name == defaultName) continue;
+      const auto name = QString::fromStdString(recipe.name);
+      combo->addItem(name, name);
     }
-    // A temporary catalog reload can make a preferred recipe unavailable.
+    // A saved name can be the current default or temporarily unavailable.
     const auto index = combo->findData(selected);
     combo->setCurrentIndex(index >= 0 ? index : 0);
   };

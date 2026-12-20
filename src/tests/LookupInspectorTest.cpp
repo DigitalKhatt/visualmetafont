@@ -150,6 +150,16 @@ void testUnsavedClose(const QFileInfo& project, const QString& word) {
   for (auto* glyph : font.glyphs) glyph->getEdge();
   QPointer<LayoutWindow> layout = new LayoutWindow(&font);
   layout->show();
+  for (const auto* policy : {"stretchPolicy", "shrinkPolicy"}) {
+    auto* combo = control<QComboBox>(*layout, policy);
+    const auto label = combo->currentText();
+    const QString suffix = " (default)";
+    require(label.endsWith(suffix) && label.size() > suffix.size() && combo->currentData().toString().isEmpty(),
+            "Show the default policy name without setting an override");
+    require(combo->findText(label.left(label.size() - suffix.size())) < 0,
+            "Do not repeat the default as a separate named policy");
+    require(combo->findData("none") > 0, "Keep the none override available for both Madina policies");
+  }
   auto* tree = control<QTreeWidget>(*layout, "layoutLookupTree");
   auto matches = tree->findItems("joinedsmallletters", Qt::MatchExactly | Qt::MatchRecursive);
   require(!matches.isEmpty(), "Find the lookup in the Layout window");

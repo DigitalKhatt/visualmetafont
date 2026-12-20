@@ -67,7 +67,7 @@ void testMushafPreferences(const QString& fontA, const QString& fontB) {
   auto& run = prefs.run;
   run.layout = "qpc_v1_layout";
   run.justifier = "decl-policy";
-  run.style = "sclx";
+  run.style = "xscale";
   run.stretchPolicy = "stretch-test";
   run.shrinkPolicy = "shrink-test";
   run.pageLayout.emplace().leftMargin = 400;
@@ -83,6 +83,20 @@ void testMushafPreferences(const QString& fontA, const QString& fontB) {
       "The entire portable Mushaf run must survive saving and reopening the font");
   require(reopened.pageFittingByEngine == prefs.pageFittingByEngine && reopened.texPreview,
       "VMF-only state must also survive saving and reopening");
+
+  // Older versions stored the active run and the toolbar choices separately.
+  const auto key = "Mushaf/Fonts/" + QString::fromLatin1(id);
+  auto legacy = QSettings().value(key).toMap();
+  run.style = "sclx";
+  run.shrinkPolicy = "scale";
+  legacy["run"] = QByteArray::fromStdString(digitalkhatt::writePortableSettings(run));
+  legacy["shrinkPolicy"] = "scale";
+  legacy["pageFittingByEngine"] = QVariantMap{{"decl-policy", "sclx"}};
+  QSettings().setValue(key, legacy);
+  const auto migrated = loadMushafPreferences(fontA);
+  require(migrated.run.style == "xscale" && migrated.run.shrinkPolicy == "none" &&
+          migrated.shrinkPolicy == "none" && migrated.pageFittingByEngine.value("decl-policy") == "xscale",
+      "The saved run and policy controls must agree after migrating retired fitting choices");
   const auto other = loadMushafPreferences(fontB);
   require(other.run.layout == "qpc_v2_layout" && !other.run.pageLayout && !other.run.force &&
           other.run.disabledLookups.empty() && !other.texPreview && other.run.xpbd.sameWordGap == 80,
