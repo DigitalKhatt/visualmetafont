@@ -163,10 +163,10 @@ void LookupTextProof::invalidate() {
   font_ = nullptr;
 }
 LookupTextResult LookupTextProof::shape(const QString& text, const std::optional<ProofWidth>& width) {
-  if (!font_) {
-    layout_.getGSUB();
-    layout_.getGPOS();
-    font_ = layout_.createFont(1, true, !layout_.useNormAxisValues);
+  layout_.prepareLookupPreview();
+  if (!font_ || hb_font_get_face(font_) != layout_.face) {
+    invalidate();
+    font_ = layout_.createFont(1, false, !layout_.useNormAxisValues);
   }
   auto* lookup = layout_.lookups.at(layout_.lookupsIndexByName.at(lookup_));
   const bool gsub = lookup->isGsubLookup();

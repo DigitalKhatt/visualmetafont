@@ -2533,6 +2533,7 @@ void LayoutWindow::createDockWindows() {
             }
             m_otlayout->dirty = true;
             executeRunText(true, 1);
+            emit positioningParametersChanged();
           });
 
   connect(lokkupTreeWidget, &QTreeWidget::itemDoubleClicked,

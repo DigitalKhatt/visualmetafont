@@ -19,8 +19,8 @@ struct ProofWidth {
 };
 std::string inspectorLookupReference(const OtLayout&, const std::string& parent, const std::string& name);
 
-// A real Arabic shaping pass for the inspector. Reuse the face when scanning
-// corpus lines, but rebuild it after an edit. No tracing on the layout hot path.
+// A real Arabic shaping pass for the inspector. Share the current preview face
+// with pattern samples and the page. No tracing on the layout hot path.
 class LookupTextProof {
  public:
   LookupTextProof(OtLayout&, const std::string& lookup);

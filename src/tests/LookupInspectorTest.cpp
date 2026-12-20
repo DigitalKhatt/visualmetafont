@@ -245,6 +245,26 @@ int main(int argc, char** argv) {
               "Vary the selected instance relative to its contextual width within the font limits");
       require(!varied.attachments.empty(), "Attachment survives the width test");
     }
+    // Two open inspectors can hold fonts from the same pre-edit face.
+    // Refresh through one and verify the other picks up the replacement.
+    const AnchorTarget target{a.lookup, a.markClass, name, a.subtable, AnchorRole::Base};
+    const auto originalOffset = anchorAdjustment(layout, target);
+    setAnchorAdjustment(layout, target, adjustmentForMove(layout, target, base.parameters, {17, -9}));
+    const auto moved = proof.shape(line);
+    require(moved.preview.glyphs.at(a.mark).x == mark.x + 17 &&
+                moved.preview.glyphs.at(a.mark).y == mark.y - 9,
+            "A text proof must use the edited anchor");
+    const auto updatedLeaf = leaf.shape(line);
+    require(updatedLeaf.preview.glyphs.at(a.mark).x == mark.x + 17,
+            "A second inspector must follow the edited face");
+    setAnchorAdjustment(layout, target, originalOffset);
+    require(leaf.shape(line).preview.glyphs.at(a.mark).x == mark.x &&
+                proof.shape(line).preview.glyphs.at(a.mark).y == mark.y,
+            "Undo must refresh both proofs");
+    layout.setLookupDisabled("joinedsmallletters", true);
+    require(!proof.shape(line).preview.selectedLookupApplied, "A disabled lookup must leave the trace");
+    layout.setLookupDisabled("joinedsmallletters", false);
+    require(proof.shape(line).preview.selectedLookupApplied, "Re-enabling the lookup restores the trace");
     QUndoStack history;
     auto pages =
         v4Pages(project.dir().absoluteFilePath("../visualmetafont/src/Resources/quran-data.sqlite"));
