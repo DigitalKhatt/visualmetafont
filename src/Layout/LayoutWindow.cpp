@@ -3380,7 +3380,10 @@ void LayoutWindow::executeRunText(bool newFace, int refresh) {
     refresh = 2;
   }
 
-  if (refresh == 2) {
+  if (refresh == 0 && newFace) {
+    m_otlayout->refreshPositioning();
+    newFace = false;
+  } else if (refresh == 2) {
     newFace = true;
     loadLookupFile("features.fea");
     if (!m_otlayout->isExtended()) {
