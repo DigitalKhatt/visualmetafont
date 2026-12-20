@@ -55,10 +55,15 @@ MushafPreferences loadMushafPreferences(const QString& fontFile) {
       preferences.shrinkPolicy = saved.value("shrinkPolicy", QString::fromStdString(run.shrinkPolicy)).toString();
       const auto previousEngine = run.justifier;
       const bool migrated = digitalkhatt::migrateLegacyJustifier(run);
+      digitalkhatt::migrateSavedFitting(run);
       validateRun(run);
       preferences.run = std::move(run);
       preferences.solverPanel = saved.value("solverPanel").toMap();
       preferences.pageFittingByEngine = saved.value("pageFittingByEngine").toMap();
+      if (preferences.shrinkPolicy == "scale" || preferences.shrinkPolicy == "sclx")
+        preferences.shrinkPolicy = "none";
+      if (preferences.pageFittingByEngine.value("decl-policy").toString() == "sclx")
+        preferences.pageFittingByEngine.insert("decl-policy", "xscale");
       if (migrated) {
         // The previous declarative combo values were inactive for a legacy run.
         preferences.stretchPolicy = QString::fromStdString(preferences.run.stretchPolicy);

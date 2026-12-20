@@ -728,12 +728,11 @@ void LayoutWindow::createActions() {
   shrinkPolicyLabelAction = jutifyToolbar->addWidget(new QLabel(tr("Shrink policy:")));
   shrinkPolicyCombo = new QComboBox;
   shrinkPolicyCombo->setObjectName("shrinkPolicy");
-  shrinkPolicyCombo->setToolTip(tr("Shrink recipe declared by the font, used by Declarative policy."));
+  shrinkPolicyCombo->setToolTip(tr("Select a shrink recipe or choose none to leave fitting to the page style."));
   shrinkPolicyAction = jutifyToolbar->addWidget(shrinkPolicyCombo);
   refreshJustificationPolicies();
   connect(shrinkPolicyCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
     m_mushafPreferences.shrinkPolicy = shrinkPolicyCombo->currentData().toString();
-    updateJustificationControls();
     executeRunText(true, 1);
   });
 
@@ -1335,7 +1334,7 @@ void LayoutWindow::updateJustificationControls() {
   const auto* catalog = m_otlayout && m_otlayout->compiledJustificationCatalog
       ? &*m_otlayout->compiledJustificationCatalog : nullptr;
   const bool hasStretchRecipes = declarative && catalog && !catalog->stretchPolicies.empty();
-  const bool hasShrinkRecipes = declarative && catalog && !catalog->shrinkPolicies.empty();
+  const bool hasShrinkRecipes = declarative && catalog && catalog->shrinkPolicies.size() > 1;
   if constexpr (digitalkhatt::justify::legacyJustifiersEnabled) {
     shrinkTypeLabelAction->setVisible(legacy);
     shrinkTypeAction->setVisible(legacy);
@@ -1359,14 +1358,6 @@ void LayoutWindow::updateJustificationControls() {
   } else if (declarative && catalog && catalog->pagePolicy) {
     for (const auto& rule : catalog->pagePolicy->sizing) if (rule.style) supported.insert(*rule.style);
     for (const auto& rule : catalog->pagePolicy->rendering) if (rule.style) supported.insert(*rule.style);
-    // The axis-output style is meaningful only with an axis shrink recipe.
-    auto recipeIndex = catalog->shrinkPolicyIndex(shrinkPolicyCombo->currentData().toString().toStdString());
-    if (recipeIndex < 0 && catalog->linePolicy) recipeIndex = catalog->linePolicy->shrinkPolicyIndex;
-    const bool axisShrink = recipeIndex >= 0 && std::any_of(catalog->shrinkPolicies[recipeIndex].steps.begin(),
-        catalog->shrinkPolicies[recipeIndex].steps.end(), [](const auto& step) {
-          return step.operation == digitalkhatt::justify::LineStepOp::FitSclx;
-        });
-    if (!axisShrink) supported.erase(JustStyle::SCLX);
   }
   const QSignalBlocker blocker(justStyleCombo);
   justStyleCombo->clear();
@@ -1382,7 +1373,6 @@ void LayoutWindow::updateJustificationControls() {
   add("FontSize", JustStyle::FontSize);
   add("FontSizeXScale", JustStyle::FontSizeXScale);
   add("AdaptiveMargins", JustStyle::AdaptiveMargins);
-  add("SCLX Axis", JustStyle::SCLX);
   justStyleCombo->setCurrentIndex(selected);
   const bool hasFitting = justStyleCombo->count() > 1;
   justStyleLabelAction->setVisible(hasFitting);
