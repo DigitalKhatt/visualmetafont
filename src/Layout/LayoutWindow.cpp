@@ -646,10 +646,12 @@ void LayoutWindow::createActions() {
 
   justCombo->addItem("No Justification", qVariantFromValue(JustType::None));
   justCombo->addItem("HarfBuzz", qVariantFromValue(JustType::HarfBuzz));
-  justCombo->addItem("Madina", qVariantFromValue(JustType::Madina));
-  justCombo->addItem("IndoPak", qVariantFromValue(JustType::IndoPak));
-  justCombo->addItem("Experimental", qVariantFromValue(JustType::Experimental));
-  justCombo->addItem("Experimental2", qVariantFromValue(JustType::Experimental2));
+  if constexpr (digitalkhatt::justify::legacyJustifiersEnabled) {
+    justCombo->addItem("Madina", qVariantFromValue(JustType::Madina));
+    justCombo->addItem("IndoPak", qVariantFromValue(JustType::IndoPak));
+    justCombo->addItem("Experimental", qVariantFromValue(JustType::Experimental));
+    justCombo->addItem("Experimental2", qVariantFromValue(JustType::Experimental2));
+  }
   justCombo->addItem("Declarative policy", qVariantFromValue(JustType::DeclPolicy));
 
   const auto& run = m_mushafPreferences.run;
@@ -688,29 +690,31 @@ void LayoutWindow::createActions() {
             executeRunText(true, 1);
           });
 
-  shrinkTypeCombo = new QComboBox;
-  shrinkTypeCombo->setObjectName("legacyShrinkRules");
-  shrinkTypeCombo->setToolTip(tr("Shrink rules used by Madina, IndoPak and the experimental engines."));
+  if constexpr (digitalkhatt::justify::legacyJustifiersEnabled) {
+    shrinkTypeCombo = new QComboBox;
+    shrinkTypeCombo->setObjectName("legacyShrinkRules");
+    shrinkTypeCombo->setToolTip(tr("Shrink rules used by Madina, IndoPak and the experimental engines."));
 
-  shrinkTypeCombo->addItem("None", qVariantFromValue(ShrinkType::None));
-  shrinkTypeCombo->addItem("Standard",
-                           qVariantFromValue(ShrinkType::Standard));
-  shrinkTypeCombo->addItem("Test", qVariantFromValue(ShrinkType::Test));
+    shrinkTypeCombo->addItem("None", qVariantFromValue(ShrinkType::None));
+    shrinkTypeCombo->addItem("Standard",
+                             qVariantFromValue(ShrinkType::Standard));
+    shrinkTypeCombo->addItem("Test", qVariantFromValue(ShrinkType::Test));
 
-  shrinkTypeLabelAction = jutifyToolbar->addWidget(new QLabel(tr("Shrink rules:")));
-  shrinkTypeAction = jutifyToolbar->addWidget(shrinkTypeCombo);
+    shrinkTypeLabelAction = jutifyToolbar->addWidget(new QLabel(tr("Shrink rules:")));
+    shrinkTypeAction = jutifyToolbar->addWidget(shrinkTypeCombo);
 
-  const auto preferredShrink = m_mushafPreferences.legacyShrink;
-  for (int i = 0; i < shrinkTypeCombo->count(); ++i) {
-    if (QString::fromStdString(digitalkhatt::shrinkName(shrinkTypeCombo->itemData(i).value<ShrinkType>())) == preferredShrink)
-      shrinkTypeCombo->setCurrentIndex(i);
+    const auto preferredShrink = m_mushafPreferences.legacyShrink;
+    for (int i = 0; i < shrinkTypeCombo->count(); ++i) {
+      if (QString::fromStdString(digitalkhatt::shrinkName(shrinkTypeCombo->itemData(i).value<ShrinkType>())) == preferredShrink)
+        shrinkTypeCombo->setCurrentIndex(i);
+    }
+
+    connect(shrinkTypeCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+            [&](int index) {
+              executeRunText(true, 1);
+            });
+
   }
-
-  connect(shrinkTypeCombo, qOverload<int>(&QComboBox::currentIndexChanged),
-          [&](int index) {
-            executeRunText(true, 1);
-          });
-
   stretchPolicyLabelAction = jutifyToolbar->addWidget(new QLabel(tr("Stretch policy:")));
   stretchPolicyCombo = new QComboBox;
   stretchPolicyCombo->setObjectName("stretchPolicy");
@@ -1293,6 +1297,13 @@ bool LayoutWindow::save() {
 void LayoutWindow::refreshJustificationPolicies() {
   if (!stretchPolicyCombo || !shrinkPolicyCombo) return;
   const auto* catalog = m_otlayout && m_otlayout->compiledJustificationCatalog ? &*m_otlayout->compiledJustificationCatalog : nullptr;
+  // Recipes become available after the first feature load, after the toolbar is built.
+  if (m_otlayout && (!catalog || !catalog->linePolicy || !catalog->pagePolicy) &&
+      justCombo->currentData().value<JustType>() == JustType::DeclPolicy) {
+    const QSignalBlocker blocker(justCombo);
+    justCombo->setCurrentIndex(justCombo->findData(qVariantFromValue(JustType::HarfBuzz)));
+    statusBar()->showMessage(tr("No declarative page and line policies in this font. Using HarfBuzz."));
+  }
   const auto populate = [&](QComboBox* combo, const QString& selected, bool stretch) {
     const QSignalBlocker blocker(combo);
     combo->clear();
@@ -1320,14 +1331,15 @@ void LayoutWindow::updateJustificationControls() {
   if (!justStyleCombo || !stretchPolicyCombo || !shrinkPolicyCombo) return;
   const auto engine = justCombo->currentData().value<JustType>();
   const bool declarative = engine == JustType::DeclPolicy;
-  const bool legacy = engine == JustType::Madina || engine == JustType::IndoPak ||
-                      engine == JustType::Experimental || engine == JustType::Experimental2;
+  const bool legacy = digitalkhatt::justify::isLegacyJustifier(engine);
   const auto* catalog = m_otlayout && m_otlayout->compiledJustificationCatalog
       ? &*m_otlayout->compiledJustificationCatalog : nullptr;
   const bool hasStretchRecipes = declarative && catalog && !catalog->stretchPolicies.empty();
   const bool hasShrinkRecipes = declarative && catalog && !catalog->shrinkPolicies.empty();
-  shrinkTypeLabelAction->setVisible(legacy);
-  shrinkTypeAction->setVisible(legacy);
+  if constexpr (digitalkhatt::justify::legacyJustifiersEnabled) {
+    shrinkTypeLabelAction->setVisible(legacy);
+    shrinkTypeAction->setVisible(legacy);
+  }
   stretchPolicyLabelAction->setVisible(hasStretchRecipes);
   stretchPolicyAction->setVisible(hasStretchRecipes);
   stretchPolicyCombo->setEnabled(hasStretchRecipes);
@@ -1381,10 +1393,10 @@ JustOption LayoutWindow::getJustOption() {
   JustOption option{
       justCombo->currentData().value<JustType>(),
       justStyleCombo->currentData().value<JustStyle>(),
-      shrinkTypeCombo->currentData().value<ShrinkType>(),
+      ShrinkType::None,
   };
-  if (option.justType == JustType::None || option.justType == JustType::HarfBuzz || option.justType == JustType::DeclPolicy)
-    option.shrinkType = ShrinkType::None;
+  if (shrinkTypeCombo && digitalkhatt::justify::isLegacyJustifier(option.justType))
+    option.shrinkType = shrinkTypeCombo->currentData().value<ShrinkType>();
   if (option.justType == JustType::DeclPolicy && m_otlayout && m_otlayout->compiledJustificationCatalog) {
     const auto& catalog = *m_otlayout->compiledJustificationCatalog;
     if (stretchPolicyCombo) option.justStretchPolicy = catalog.stretchPolicyIndex(stretchPolicyCombo->currentData().toString().toStdString());
@@ -2118,8 +2130,9 @@ void LayoutWindow::saveMushafSettings() {
     auto preferences = m_mushafPreferences;
     preferences.run = mushafRunOptions();
     preferences.solverPanel = solverParametersWidget->panelState();
-    preferences.legacyShrink = QString::fromStdString(
-        digitalkhatt::shrinkName(shrinkTypeCombo->currentData().value<ShrinkType>()));
+    if (shrinkTypeCombo)
+      preferences.legacyShrink = QString::fromStdString(
+          digitalkhatt::shrinkName(shrinkTypeCombo->currentData().value<ShrinkType>()));
     preferences.collisionDetection = applyCollisionDetection;
     preferences.texPreview = applyTeXAlgo;
 

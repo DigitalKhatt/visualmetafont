@@ -166,7 +166,7 @@ class LayoutWindow : public QMainWindow {
   void setQuranText(int type);
   QComboBox* justCombo;
   QComboBox* justStyleCombo;
-  QComboBox* shrinkTypeCombo;
+  QComboBox* shrinkTypeCombo = nullptr;
   QComboBox* stretchPolicyCombo = nullptr;
   QComboBox* shrinkPolicyCombo = nullptr;
   void refreshJustificationPolicies();

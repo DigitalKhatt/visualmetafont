@@ -50,13 +50,23 @@ MushafPreferences loadMushafPreferences(const QString& fontFile) {
       auto run = preferences.run;
       digitalkhatt::readPortableSettings(run, jsonView(json), legacy);
       digitalkhatt::finalizeSolverSettings(run);
-      validateRun(run);
       preferences.legacyShrink = saved.value("legacyShrink", QString::fromStdString(run.shrink)).toString();
       preferences.stretchPolicy = saved.value("stretchPolicy", QString::fromStdString(run.stretchPolicy)).toString();
       preferences.shrinkPolicy = saved.value("shrinkPolicy", QString::fromStdString(run.shrinkPolicy)).toString();
+      const auto previousEngine = run.justifier;
+      const bool migrated = digitalkhatt::migrateLegacyJustifier(run);
+      validateRun(run);
       preferences.run = std::move(run);
       preferences.solverPanel = saved.value("solverPanel").toMap();
       preferences.pageFittingByEngine = saved.value("pageFittingByEngine").toMap();
+      if (migrated) {
+        // The previous declarative combo values were inactive for a legacy run.
+        preferences.stretchPolicy = QString::fromStdString(preferences.run.stretchPolicy);
+        preferences.shrinkPolicy = QString::fromStdString(preferences.run.shrinkPolicy);
+        preferences.pageFittingByEngine.insert("decl-policy", QString::fromStdString(preferences.run.style));
+        qInfo() << "Using declarative justification for saved" << QString::fromStdString(previousEngine)
+                << "settings in" << fontFile;
+      }
       preferences.collisionDetection = saved.value("collisionDetection").toBool();
       preferences.texPreview = saved.value("texPreview").toBool();
     } else {
