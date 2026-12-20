@@ -238,7 +238,13 @@ void LayoutWindow::editPageLayout() {
   executeRunText(true, 1);
 }
 
-LayoutWindow::~LayoutWindow() {}
+LayoutWindow::~LayoutWindow() {
+  if (!lookupUndo_) return;
+  // QUndoStack clears its history during child destruction, after the scene
+  // can already be gone. Stop refreshes and finish any drag while both live.
+  lookupUndo_->blockSignals(true);
+  emit positioningAboutToReset();
+}
 
 void LayoutWindow::layoutDatabase() {
   auto db = QSqlDatabase::database();
@@ -480,6 +486,7 @@ void LayoutWindow::loadMushafLayout(QString layoutName) {
   }
   integerSpinBox->setRange(1, currentQuranText.size());
   integerSpinBox->valueChanged(integerSpinBox->value());
+  emit proofCorpusChanged(currentQuranText, integerSpinBox->value(), layoutName);
 }
 
 void LayoutWindow::createActions() {
@@ -2271,7 +2278,7 @@ bool LayoutWindow::generateAllQuranTexBreaking() {
 }
 
 void LayoutWindow::loadLookupFile(QString fileName) {
-  emit positioningReloading();
+  emit positioningAboutToReset();
   if (lookupUndo_) lookupUndo_->clear();
   m_otlayout->loadLookupFile(fileName.toStdString());
   refreshJustificationPolicies();

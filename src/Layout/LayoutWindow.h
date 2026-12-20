@@ -77,7 +77,8 @@ class LayoutWindow : public QMainWindow {
   ~LayoutWindow();
 
  signals:
-  void positioningReloading();
+  void positioningAboutToReset();
+  void proofCorpusChanged(const QList<QString>& pages, int page, const QString& name);
   void positioningParametersChanged();
 
  public slots:

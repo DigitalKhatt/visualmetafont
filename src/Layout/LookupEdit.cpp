@@ -1,5 +1,6 @@
 #include "LayoutWindow.h"
 #include "LookupPatternEditor.h"
+#include "LookupProofBrowser.h"
 #include "LookupEditorWindow.h"
 #include "font.hpp"
 #include "glyphwindow.h"
@@ -30,7 +31,9 @@ void LayoutWindow::editLookup(QString lookupName) {
     });
   }
   try {
-    auto* editor = new LookupPatternEditor(*m_otlayout, lookupName, lookupUndo_);
+    auto* editor = new LookupPatternEditor(*m_otlayout, lookupName, lookupUndo_, nullptr, currentQuranText,
+                                           integerSpinBox->value(), m_font->currentDir(),
+                                           mushafLayouts->currentText());
     auto windowOwner = std::make_unique<LookupEditorWindow>(lookupName, editor, this);
     auto* window = windowOwner.get();
     window->setObjectName(objectName);
@@ -50,7 +53,18 @@ void LayoutWindow::editLookup(QString lookupName) {
       auto* window = new GlyphWindow(found.value());
       window->showMaximized();
     });
-    connect(this, &LayoutWindow::positioningReloading, window, &QWidget::close);
+    connect(editor, &LookupPatternEditor::lookupRequested, this, [this, editor](const QString& name) {
+      const auto* word = editor->selectedText();
+      const auto selection = word ? std::optional{*word} : std::nullopt;
+      editLookup(name);
+      if (!selection) return;
+      if (auto* target = findChild<QMainWindow*>("lookupEditor." + name))
+        if (auto* child = qobject_cast<LookupPatternEditor*>(target->centralWidget()))
+          child->openExample(*selection);
+    });
+    connect(this, &LayoutWindow::positioningAboutToReset, editor, &LookupPatternEditor::stopPreview);
+    connect(this, &LayoutWindow::positioningAboutToReset, window, &QWidget::close);
+    connect(this, &LayoutWindow::proofCorpusChanged, editor, &LookupPatternEditor::setCorpus);
     connect(this, &LayoutWindow::positioningParametersChanged, editor,
             &LookupPatternEditor::refreshPreview);
     auto* action = new QAction(lookupName, window);

@@ -38,6 +38,7 @@ set(VMF_SL vmfsl)
 if (NOT EMSCRIPTEN)
 
   find_package(Qt5 COMPONENTS Core OpenGL Svg Widgets Sql REQUIRED)
+  find_package(ZLIB REQUIRED)
 
 else()
   set(Qt5_DIR "${QTBuild}/lib/cmake/Qt5")
@@ -110,6 +111,15 @@ set(LayoutApplication
 )
 
 
+set(LookupInspector
+  Layout/LookupPatternEditor.cpp Layout/LookupPatternEditor.h
+  Layout/LookupCaseGallery.cpp Layout/LookupCaseGallery.h
+  Layout/LookupTextProof.cpp Layout/LookupTextProof.h
+  Layout/LookupProofBrowser.cpp Layout/LookupProofBrowser.h
+  Layout/LookupManuscript.cpp Layout/LookupManuscript.h
+  Layout/LookupInkGaps.cpp Layout/LookupInkGaps.h
+)
+
 set(LayoutWindow
   Layout/GlyphItem.cpp
   Layout/GraphicsSceneAdjustment.cpp
@@ -117,10 +127,7 @@ set(LayoutWindow
   Layout/LayoutWindow.cpp
   Layout/apply_force.cpp
   Layout/LookupEdit.cpp
-  Layout/LookupPatternEditor.cpp
-  Layout/LookupPatternEditor.h
-  Layout/LookupCaseGallery.cpp
-  Layout/LookupCaseGallery.h
+  ${LookupInspector}
   Layout/LookupEditorWindow.h
   Layout/PageLayoutDialog.cpp
   Layout/PageLayoutDialog.h
@@ -361,7 +368,7 @@ target_link_libraries(${LUATEX_NAME} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Wl,--excl
 if (NOT EMSCRIPTEN)
   # Link with other targets.
   target_link_libraries(${PROJECT_NAME} PUBLIC digitalkhatt_otlayout PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Svg Qt5::Widgets Qt5::Sql
+    Qt5::Core Qt5::Gui Qt5::Svg Qt5::Widgets Qt5::Sql ZLIB::ZLIB
     ${QT_STATIC_PLUGINS}
     Clipper2::Clipper2
     #GJK-EPA
@@ -509,6 +516,19 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp")
+  add_executable(visualmetafont_test_lookup_inspector tests/LookupInspectorTest.cpp
+    ${LayoutWindow} ${LayoutApplication} ${Export} ${Pdf} ${GlyphWindow} ${Demos} ${Resource_Files})
+  target_include_directories(visualmetafont_test_lookup_inspector PRIVATE demos)
+  target_compile_definitions(visualmetafont_test_lookup_inspector PRIVATE HB_NO_PRAGMA_GCC_DIAGNOSTIC_ERROR)
+  target_link_libraries(visualmetafont_test_lookup_inspector PRIVATE ${VMF_SL} Qt5::Sql Qt5::Svg Qt5::Test
+    ZLIB::ZLIB Clipper2::Clipper2 digitalkhatt::pdf digitalkhatt_layout_export)
+  add_test(NAME visualmetafont.lookup_inspector COMMAND visualmetafont_test_lookup_inspector
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../libdigitalkhatt/resources/metafont")
+  set_tests_properties(visualmetafont.lookup_inspector PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  if(TARGET madina_font)
+    add_dependencies(visualmetafont_test_lookup_inspector madina_font)
+  endif()
   add_test(NAME visualmetafont.madina_axis_editor COMMAND visualmetafont_test_axis_editor
     "${CMAKE_CURRENT_SOURCE_DIR}/../../madinafont/madina.mp")
   set_tests_properties(visualmetafont.madina_axis_editor PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
