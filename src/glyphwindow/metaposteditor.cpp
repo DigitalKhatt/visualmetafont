@@ -265,6 +265,7 @@ MetaPostEditor::MetaPostEditor(QWidget* parent) : QWidget(parent) {
   connect(keepDraft_, &QPushButton::clicked, this, &MetaPostEditor::keepDraft);
   connect(useDrawing_, &QPushButton::clicked, this, &MetaPostEditor::useDrawing);
   connect(edit_, &QPlainTextEdit::textChanged, this, [this] {
+    lastEditWasMerge_ = false;
     executionError_.clear(); errorLine_ = 0;
     rebuildSourceIndex(); refreshSearch(); updateState();
   });
@@ -288,6 +289,7 @@ QPlainTextEdit* MetaPostEditor::textEdit() const { return edit_; }
 QString MetaPostEditor::toPlainText() const { return edit_->toPlainText(); }
 bool MetaPostEditor::hasPendingChanges() const { return toPlainText() != (conflict_ ? incoming_ : source_); }
 void MetaPostEditor::beginExecution() {
+  lastEditWasMerge_ = false;
   executionError_.clear(); errorLine_ = 0;
   // The submitted draft is now the baseline for normalization by Glyph::source().
   // This is called only after the window has checked for an unresolved conflict.
@@ -312,10 +314,17 @@ void MetaPostEditor::initializeSource(const QString& source) {
 }
 void MetaPostEditor::synchronizeSource(const QString& incoming) {
   incoming_ = incoming;
+  const auto draft = toPlainText();
   QString merged;
-  if (toPlainText() == incoming) { source_ = incoming; conflict_ = false; }
-  else if (merge(source_, toPlainText(), incoming, merged)) {
-    source_ = incoming; conflict_ = false; applyText(merged);
+  if (draft == incoming) { source_ = incoming; conflict_ = false; lastEditWasMerge_ = false; }
+  else if (merge(source_, draft, incoming, merged)) {
+    source_ = incoming; conflict_ = false;
+    // A drag can refresh the drawing many times between two keystrokes.
+    // Keep those updates in one text undo step, separate from the user's draft.
+    if (merged != draft) {
+      applyText(merged, lastEditWasMerge_);
+      lastEditWasMerge_ = merged != incoming;
+    }
   } else conflict_ = true;
   updateState();
 }
@@ -323,7 +332,7 @@ void MetaPostEditor::keepDraft() { source_ = incoming_; conflict_ = false; updat
 void MetaPostEditor::useDrawing() {
   source_ = incoming_; conflict_ = false; applyText(source_); updateState();
 }
-void MetaPostEditor::applyText(const QString& source) {
+void MetaPostEditor::applyText(const QString& source, bool joinPrevious) {
   QScopedValueRollback<bool> updating(updatingSource_,true);
   const auto old = toPlainText();
   if (old == source) return;
@@ -331,7 +340,8 @@ void MetaPostEditor::applyText(const QString& source) {
   auto selection = edit_->textCursor();
   const int vertical = edit_->verticalScrollBar()->value(), horizontal = edit_->horizontalScrollBar()->value();
   auto cursor = edit_->textCursor();
-  cursor.beginEditBlock();
+  if (joinPrevious) cursor.joinPreviousEditBlock();
+  else cursor.beginEditBlock();
   // Apply small edits backwards so cursor tracking and text undo remain intact.
   const auto oldLines = old.split('\n');
   for (const auto& edit : std::vector<Edit>(edits.rbegin(), edits.rend())) {

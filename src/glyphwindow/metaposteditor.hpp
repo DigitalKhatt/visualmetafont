@@ -46,7 +46,7 @@ class MetaPostEditor : public QWidget {
   void search(bool backwards);
   void refreshSearch();
   void updateState();
-  void applyText(const QString& source);
+  void applyText(const QString& source, bool joinPrevious = false);
   QVector<QTextCursor> matches() const;
   void rebuildSourceIndex();
   void selectDeclarationAtCursor();
@@ -68,6 +68,7 @@ class MetaPostEditor : public QWidget {
   int errorLine_ = 0;
   bool conflict_ = false;
   bool updatingSource_ = false;
+  bool lastEditWasMerge_ = false;
   QMap<int,QSet<int>> pointTopology_;
   QVector<SourceLinks::Declaration> declarations_;
   QSet<QString> highlightedDeclarations_;

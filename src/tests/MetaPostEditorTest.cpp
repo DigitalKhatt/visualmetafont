@@ -144,11 +144,13 @@ static void standalone() {
   auto selection = code->document()->find("body B"); code->setTextCursor(selection);
   const int cursor = selection.position(), anchor = selection.anchor();
   const auto drawing = QString(base).replace("(10,20)","(30,40)");
+  for (int x = 11; x < 30; ++x)
+    editor.synchronizeSource(QString(base).replace("(10,20)", QString("(%1,20)").arg(x)));
   editor.synchronizeSource(drawing);
   require(editor.toPlainText() == QString(drawing).replace("body A","body B"), "Merge disjoint graphical and unexecuted code edits");
   require(!editor.hasConflict() && editor.hasPendingChanges(), "Merged draft remains unexecuted");
   require(code->textCursor().position() == cursor && code->textCursor().anchor() == anchor, "Preserve selection outside changed lines");
-  code->undo(); require(editor.toPlainText() == QString(base).replace("body A","body B"), "Undo synchronized drawing edit");
+  code->undo(); require(editor.toPlainText() == QString(base).replace("body A","body B"), "Undo all drawing updates since typing in one step");
   code->undo(); require(editor.toPlainText() == base, "Previous typing undo survives synchronization");
   code->redo(); code->redo();
   editor.synchronizeSource(base);
@@ -383,6 +385,88 @@ enddefchar;
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
 
+static void executeHistory() {
+  QTemporaryDir temporary;
+  const QDir dir(temporary.path());
+  write(dir.filePath("test.mp"), "lineheight:=88;penwidth:=88;nuqta:=123.2;\n");
+  write(dir.filePath("glyphs.mp"), R"(defchar(history.test,123,300,-1,-1);
+%%beginparams
+z.p = (180,100);
+%%beginpaths
+fill (0,0)--(180,0)--z.p--(0,100)--cycle;
+%%endpaths
+enddefchar;
+)");
+  Font font;
+  require(font.loadFile(dir.filePath("test.mp")), "Load history fixture");
+  QApplication::restoreOverrideCursor();
+  auto* glyph = font.glyphs.first();
+  auto* stack = glyph->undoStack();
+  GlyphWindow window(glyph);
+  window.show(); window.activateWindow();
+  auto* editor = window.findChild<MetaPostEditor*>();
+  auto* code = editor->textEdit();
+  auto* execute = window.findChild<QPushButton*>("executeCode");
+  auto* scene = window.findChild<GlyphView*>()->getScene();
+  // On macOS clicking Execute can leave keyboard focus in the source editor.
+  execute->setFocusPolicy(Qt::NoFocus);
+  code->setFocus(); QApplication::processEvents();
+  const auto contour = [&] {
+    for (auto* item : scene->items())
+      if (auto* path = dynamic_cast<QGraphicsPathItem*>(item);
+          path && dynamic_cast<ContourItem*>(path->parentItem()) && !path->path().isEmpty())
+        return path->path();
+    throw std::runtime_error("No displayed contour");
+  };
+  const auto original = contour();
+  replace(code, "(180,100)", "(180,140)");
+  QTest::mouseClick(execute, Qt::LeftButton);
+  const auto first = contour();
+  require(first != original && stack->index() == 1, "Execute updates the visible outline");
+  replace(code, "(180,140)", "(180,190)");
+  QTest::mouseClick(execute, Qt::LeftButton);
+  const auto second = contour();
+  require(code->hasFocus() && second != first && stack->index() == 2, "Execute twice with code focus");
+  QTest::keySequence(code, QKeySequence::Undo);
+  require(contour() == first && stack->index() == 1 && !editor->hasPendingChanges(),
+          "Undo after Execute restores the first contour and source together");
+  QTest::keySequence(code, QKeySequence::Undo);
+  require(contour() == original && stack->index() == 0 && !window.isWindowModified(),
+          "Two executed edits take exactly two undos");
+  QTest::keySequence(code, QKeySequence::Undo);
+  require(!editor->hasPendingChanges() && stack->count() == 2, "Undo stops at the original source");
+  QTest::keySequence(code, QKeySequence::Redo);
+  QTest::keySequence(code, QKeySequence::Redo);
+  require(contour() == second && stack->index() == 2 && !editor->hasPendingChanges(),
+          "Redo restores the executed contour and code");
+  replace(code, "(180,190)", "(180,220)");
+  QTest::keySequence(code, QKeySequence::Undo);
+  require(!editor->hasPendingChanges() && stack->index() == 2 && contour() == second,
+          "Undo stops at the executed version when reverting typing");
+  QTest::keySequence(code, QKeySequence::Redo);
+  require(editor->toPlainText().contains("(180,220)") && contour() == second,
+          "Redo restores an unexecuted draft without changing the contour");
+  QTest::keySequence(code, QKeySequence::Undo);
+
+  // Simulate the merged property updates from one continuous drag.
+  for (int y = 191; y <= 220; ++y)
+    glyph->setPropertyWithUndo("z.p", QPointF(180, y), y != 191);
+  require(stack->count() == 3 && contour() != second && !editor->hasPendingChanges() &&
+          !code->document()->isUndoAvailable(), "Drag updates do not accumulate in text history");
+  QTest::keySequence(code, QKeySequence::Undo);
+  require(stack->index() == 2 && contour() == second && !editor->hasPendingChanges(),
+          "One Undo restores the contour before the drag");
+  QAction* undo = nullptr;
+  for (auto* action : window.findChildren<QAction*>())
+    if (action->shortcut() == QKeySequence::Undo) undo = action;
+  require(undo && undo->isEnabled(), "Window Undo action available with code focus");
+  undo->trigger();
+  require(stack->index() == 1 && contour() == first, "Menu Undo reverts the previous Execute");
+  undo->trigger();
+  require(stack->index() == 0 && contour() == original && !undo->isEnabled(),
+          "Menu Undo stops at the original contour");
+}
+
 static void integration(const QString& screenshot) {
   QTemporaryDir temporary;
   const QDir dir(temporary.path());
@@ -587,6 +671,7 @@ int main(int argc, char** argv) {
     sourceIndex();
     previewDependencies();
     editAndProof();
+    executeHistory();
     integration(argc>1 ? QString::fromLocal8Bit(argv[1]) : QString());
     if (argc>2) realFontLinks(QString::fromLocal8Bit(argv[2]),QString::fromLocal8Bit(argv[1]));
     std::cout << "MetaPost editor checks passed\n";

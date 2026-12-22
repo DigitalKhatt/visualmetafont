@@ -33,6 +33,7 @@ class GlyphWindow : public QMainWindow {
   void showEvent(QShowEvent* event) Q_DECL_OVERRIDE;
   void resizeEvent(QResizeEvent* event) Q_DECL_OVERRIDE;
   void changeEvent(QEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
  private slots:
   void about();
@@ -53,6 +54,7 @@ class GlyphWindow : public QMainWindow {
   QLabel* selectionCount_ = nullptr;
   QAction* undoAction = nullptr;
   QAction* redoAction = nullptr;
+  QWidget* undoEditor(bool redo) const;
   void updateUndoActions();
   void updateModifiedState();
   void updateWindowTitle();

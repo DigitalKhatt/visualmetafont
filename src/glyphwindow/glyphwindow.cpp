@@ -497,7 +497,16 @@ void GlyphWindow::executeCommands(void) {
 void GlyphWindow::glyphChanged(QString name) {
   if (mpostEdit) {
     updateSourceTopology();
-    mpostEdit->synchronizeSource(glyph->source());
+    const auto source = glyph->source();
+    auto* document = mpostEdit->textEdit()->document();
+    const bool drawingUpdate = !mpostEdit->hasConflict() && !mpostEdit->hasPendingChanges() &&
+                               mpostEdit->toPlainText() != source;
+    mpostEdit->synchronizeSource(source);
+    // The glyph stack already owns these edits, including every intermediate
+    // position in one drag. Keep local history when merging an unfinished draft.
+    if (drawingUpdate) document->clearUndoRedoStacks();
+    if (!mpostEdit->hasPendingChanges()) document->setModified(false);
+    updateUndoActions();
   }
   updateModifiedState();
 }
@@ -582,6 +591,7 @@ void GlyphWindow::createDockWindows() {
   tabWidget->addTab(infoOutput, "Info");
 
   mpostEdit->initializeSource(glyph->source());
+  mpostEdit->textEdit()->installEventFilter(this);
   updateSourceTopology();
   connect(mpostEdit, &MetaPostEditor::draftStateChanged, this, [this] {
     updateModifiedState();
@@ -713,9 +723,8 @@ void GlyphWindow::createActions() {
   undoAction->setShortcuts(QKeySequence::Undo);
   redoAction->setShortcuts(QKeySequence::Redo);
   const auto performUndo = [this](bool redo) {
-    auto* focus = QApplication::focusWidget();
-    if (mpostEdit && focus && (focus == mpostEdit->textEdit() || mpostEdit->isAncestorOf(focus))) {
-      if (auto* line = qobject_cast<QLineEdit*>(focus)) { if (redo) line->redo(); else line->undo(); }
+    if (auto* editor = undoEditor(redo)) {
+      if (auto* line = qobject_cast<QLineEdit*>(editor)) { if (redo) line->redo(); else line->undo(); }
       else { if (redo) mpostEdit->textEdit()->redo(); else mpostEdit->textEdit()->undo(); }
     } else { if (redo) undoStack->redo(); else undoStack->undo(); }
   };
@@ -985,19 +994,50 @@ bool GlyphWindow::save() {
   if (!ret) QMessageBox::warning(this, tr("Cannot save glyph sources"), glyph->font->projectError);
   return ret;
 }
+QWidget* GlyphWindow::undoEditor(bool redo) const {
+  auto* focus = QApplication::focusWidget();
+  if (!mpostEdit || !focus || !mpostEdit->isAncestorOf(focus)) return nullptr;
+  if (auto* line = qobject_cast<QLineEdit*>(focus)) return line;
+  auto* code = mpostEdit->textEdit();
+  if (focus != code) return nullptr;
+  // A submitted draft belongs to the drawing. Typing and explicitly discarded
+  // drafts still have their own undo, including redo after undoing all typing.
+  if (mpostEdit->hasPendingChanges() || mpostEdit->hasConflict() ||
+      (redo ? code->document()->isRedoAvailable() : code->document()->isModified()))
+    return code;
+  return nullptr;
+}
+bool GlyphWindow::eventFilter(QObject* watched, QEvent* event) {
+  // QPlainTextEdit handles these shortcuts itself, ahead of the window actions.
+  if (event->type() == QEvent::KeyPress && mpostEdit && watched == mpostEdit->textEdit()) {
+    auto* key = static_cast<QKeyEvent*>(event);
+    const bool undo = key->matches(QKeySequence::Undo);
+    if (undo || key->matches(QKeySequence::Redo)) {
+      auto* action = undo ? undoAction : redoAction;
+      if (action->isEnabled()) action->trigger();
+      event->accept();
+      return true;
+    }
+  }
+  return QMainWindow::eventFilter(watched, event);
+}
 void GlyphWindow::updateUndoActions() {
   if (!undoStack || !undoAction || !redoAction) return;
-  auto* focus = QApplication::focusWidget();
-  const bool editing = mpostEdit && focus && (focus == mpostEdit->textEdit() || mpostEdit->isAncestorOf(focus));
-  if (editing) {
-    const auto* line = qobject_cast<QLineEdit*>(focus);
-    undoAction->setEnabled(line ? line->isUndoAvailable() : mpostEdit->textEdit()->document()->isUndoAvailable());
-    redoAction->setEnabled(line ? line->isRedoAvailable() : mpostEdit->textEdit()->document()->isRedoAvailable());
-    undoAction->setText(tr("Undo Code Edit")); redoAction->setText(tr("Redo Code Edit"));
-  } else {
-    undoAction->setEnabled(undoStack->canUndo()); redoAction->setEnabled(undoStack->canRedo());
-    undoAction->setText(tr("Undo Drawing Edit")); redoAction->setText(tr("Redo Drawing Edit"));
-  }
+  const auto updateAction = [this](QAction* action, bool redo) {
+    auto* editor = undoEditor(redo);
+    bool enabled;
+    if (auto* line = qobject_cast<QLineEdit*>(editor))
+      enabled = redo ? line->isRedoAvailable() : line->isUndoAvailable();
+    else if (auto* code = qobject_cast<QPlainTextEdit*>(editor))
+      enabled = redo ? code->document()->isRedoAvailable() : code->document()->isUndoAvailable();
+    else
+      enabled = redo ? undoStack->canRedo() : undoStack->canUndo();
+    action->setEnabled(enabled);
+    action->setText(editor ? (redo ? tr("Redo Code Edit") : tr("Undo Code Edit"))
+                           : (redo ? tr("Redo Drawing Edit") : tr("Undo Drawing Edit")));
+  };
+  updateAction(undoAction, false);
+  updateAction(redoAction, true);
 }
 void GlyphWindow::closeEvent(QCloseEvent* event) {
   if (maybeSave()) {
