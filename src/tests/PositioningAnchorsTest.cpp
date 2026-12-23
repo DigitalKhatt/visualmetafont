@@ -127,10 +127,19 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
       glyph->setProperty("lefttatweel", QVariant::fromValue(Glyph::AxisType{value}));
       QApplication::processEvents();
     };
+    // Madina 77d0b3f narrowed meem.init to 327 units. Its upper anchor is
+    // at int(0.4 * 327), then follows the translation of the left join.
+    const QPoint neutral(130, 500);
+    const QPoint savedOffset(26, -83);
+    const auto savedTop = [&](int translation) {
+      return neutral + QPoint(translation, 0) + savedOffset;
+    };
+    const auto dragStart = savedTop(-31);
+    const auto stretched = savedTop(2464);
     auto verify = [&](QPoint delta) {
-      for (auto [axis,x] : {std::pair{0.,172}, {-.5,110}, {-.25,141}, {10.,1404}, {20.,2636}}) {
+      for (auto [axis,translation] : {std::pair{0.,0}, {-.5,-62}, {-.25,-31}, {10.,1232}, {20.,2464}}) {
         width(axis);
-        require(top().point == QPoint(x,417)+delta, "Resolved anchor follows the active width and saved delta");
+        require(top().point == savedTop(translation)+delta, "Resolved anchor follows the active width and saved delta");
       }
     };
     const QPoint movement(30,20);
@@ -164,7 +173,7 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
     view->resetTransform();
     view->centerOn(155,-185);
     QApplication::processEvents();
-    const auto start = view->mapFromScene(QPointF(141,-417));
+    const auto start = view->mapFromScene(QPointF(dragStart.x(), -dragStart.y()));
     auto* viewport = view->viewport();
     require(viewport->rect().contains(start), "Anchor visible for drag");
     QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, start);
@@ -172,7 +181,7 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
     const auto end = start + QPoint(movement.x(),-movement.y());
     QMouseEvent move(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(viewport, &move);
-    require(top().point==QPoint(171,437) && parameters(dir)==original, "Preview only until release");
+    require(top().point==dragStart+movement && parameters(dir)==original, "Preview only until release");
     QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, end);
     QApplication::processEvents();
     require(parameterBytes(dir)==editedBytes, "Drag changes only the two coordinates in their original position");
@@ -186,7 +195,7 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
     verify(movement);
     scene->focusAnchor(key);
     window.findChild<QPushButton*>("resetAnchorOffset")->click();
-    require(top().point==QPoint(2610,500), "Reset returns to the width-specific calculated point");
+    require(top().point==stretched-savedOffset, "Reset returns to the width-specific calculated point");
     glyph->undoStack()->undo();
     require(parameterBytes(dir)==editedBytes, "Undo reset restores the original key position");
 
@@ -226,7 +235,7 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
     const auto modified = top().point;
     require(modified.y()>550, "Refresh modified landmarks while stretched");
     glyph->undoStack()->undo();
-    require(top().point==QPoint(2666,437), "Undo source edit restores anchor on the active alternate");
+    require(top().point==stretched+movement, "Undo source edit restores anchor on the active alternate");
 
     // A direct file edit must not be replaced by a stale preview or stale undo.
     require(fixture.open(QIODevice::WriteOnly), "Simulate an external edit");
@@ -237,13 +246,13 @@ void testPositioningAnchors(const QString& directory, const QString& plugin, con
     require(errors.count()==1 && parameters(dir)==original, "Protect concurrent file changes");
     auto* reload = window.findChild<QToolButton*>("reloadPositioning");
     reload->click();
-    require(top().point==QPoint(2636,417) && selector->currentText()=="defaultmarkposition",
+    require(top().point==stretched && selector->currentText()=="defaultmarkposition",
             "Reload preserves the chosen lookup and updates the active width");
     require(fixture.open(QIODevice::WriteOnly), "Restore adjusted test file");
     fixture.write(QJsonDocument(expected).toJson());
     fixture.close();
     reload->click();
-    require(top().point==QPoint(2666,437), "Reload the saved offset before reopening");
+    require(top().point==stretched+movement, "Reload the saved offset before reopening");
     selector->setCurrentText("rehwaw.vowel.isolated");
     require(selector->currentText()=="rehwaw.vowel.isolated",
             "The contextual kasra adjustment is available separately");
