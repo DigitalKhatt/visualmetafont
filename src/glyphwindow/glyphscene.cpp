@@ -571,6 +571,7 @@ void GlyphScene::mouseMoveEvent(QGraphicsSceneMouseEvent* mouseEvent) {
     bool movable=false;
     for (auto* selected:selectedItems) if (itemLayerEditable(selected) && selected->flags().testFlag(QGraphicsItem::ItemIsMovable)) { movable=true; break; }
     if (!movable) return; // Computed anchors support navigation, not geometry edits.
+    QScopedValueRollback<bool> applyingDrag(applyingDrag_, true);
     ismoving = true;
     wasMouseMoveEvent = true;
     foreach (QGraphicsItem* item, selectedItems) {
@@ -699,6 +700,7 @@ void GlyphScene::mousePressEvent(QGraphicsSceneMouseEvent* mouseEvent) {
   }
 }
 void GlyphScene::mouseReleaseEvent(QGraphicsSceneMouseEvent* mouseEvent) {
+  if (wasMouseMoveEvent) emit dragFinished();
   if (!draggedAnchor_.isEmpty() && mouseEvent->button() == Qt::LeftButton) {
     disconnect(m_glyph, &Glyph::valueChanged, this, &GlyphScene::recordGlyphChange);
     const auto key = draggedAnchor_;

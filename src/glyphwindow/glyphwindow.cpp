@@ -89,6 +89,12 @@ GlyphWindow::GlyphWindow(Glyph* glyph) {
   glyphView = new GlyphView(glyph);
 
   scene = glyphView->getScene();
+  dragSourceTimer_.setSingleShot(true);
+  dragSourceTimer_.setInterval(33);
+  connect(&dragSourceTimer_, &QTimer::timeout, this, &GlyphWindow::synchronizeDrawingSource);
+  connect(scene, &GlyphScene::dragFinished, this, [this] {
+    if (dragSourceTimer_.isActive()) synchronizeDrawingSource();
+  });
 
   createActions();
   createStatusBar();
@@ -96,7 +102,7 @@ GlyphWindow::GlyphWindow(Glyph* glyph) {
   connect(glyph->font,&Font::sourcesSaved,this,&GlyphWindow::updateModifiedState);
   connect(glyph->font, &Font::projectRelocated, this, &GlyphWindow::updateWindowTitle);
   connect(glyph->font, &Font::glyphAboutToBeRemoved, this, [this](Glyph* removed) {
-    if (removed == this->glyph) { hide(); deleteLater(); }
+    if (removed == this->glyph) { dragSourceTimer_.stop(); hide(); deleteLater(); }
   });
   updateModifiedState();
   connect(scene,&GlyphScene::picturesChanged,this,&GlyphWindow::refreshLayersView);
@@ -494,7 +500,17 @@ void GlyphWindow::executeCommands(void) {
   // glyphView->setGlyph(glyph);
 }
 
-void GlyphWindow::glyphChanged(QString name) {
+void GlyphWindow::glyphChanged(QString) {
+  // Keep the drawing live. Coalesce only the source view, reading the latest
+  // model when the timer fires. Restarting on every move would starve it.
+  if (mpostEdit && scene->isApplyingDrag()) {
+    if (!dragSourceTimer_.isActive()) dragSourceTimer_.start();
+    return;
+  }
+  synchronizeDrawingSource();
+}
+void GlyphWindow::synchronizeDrawingSource() {
+  dragSourceTimer_.stop();
   if (mpostEdit) {
     updateSourceTopology();
     const auto source = glyph->source();

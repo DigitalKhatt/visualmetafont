@@ -297,9 +297,14 @@ void ContourItem::setAnchorsVisible(bool visible) {
   if (parampoints) {
     // Keep shared controls while any visible anchor needs them. If an association
     // comes from a macro rather than a local declaration, keep it conservatively.
-    const auto known = glyph->anchorParameterNamesFor(allNames);
-    const auto needed = glyph->anchorParameterNamesFor(visibleNames);
-    for (auto* item : parampoints->childItems()) {
+    const auto points = parampoints->childItems();
+    QSet<QString> known, needed;
+    // Dependencies only affect visibility when some anchors are filtered out.
+    if (!points.isEmpty() && visible && !visibleNames.isEmpty() && visibleNames != allNames) {
+      known = glyph->anchorParameterNamesFor(allNames);
+      needed = glyph->anchorParameterNamesFor(visibleNames);
+    }
+    for (auto* item : points) {
       auto* point = static_cast<PairItem*>(item);
       point->setVisible(!point->isAnchorParameter() || (visible && !visibleNames.isEmpty() &&
                                                         (!known.contains(point->parameterName()) ||
@@ -510,7 +515,8 @@ void ContourItem::generateedge(MPFontGlyphSnapshot info, bool newelement) {
     int childnb = 0;
 
 
-    const auto anchorParameters = glyph->anchorParameterNames();
+    // Only the final picture owns parameter handles.
+    const auto anchorParameters = pictureName_.isEmpty() ? glyph->anchorParameterNames() : QSet<QString>{};
     for (auto& [name, param] : glyph->params) {
       if (pictureName_.isEmpty() && !param.isInControllePath && param.value.type() == QVariant::PointF) {
         QPointF point = param.value.toPointF();

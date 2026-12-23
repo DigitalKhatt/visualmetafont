@@ -63,6 +63,7 @@ public:
 
   void highlightSourceKeys(const QStringList& keys);
   bool isRebuilding() const { return rebuilding_; }
+  bool isApplyingDrag() const { return applyingDrag_; }
   QString pictureName() const;
   QStringList pictureNames() const;
   bool pictureHasEditablePaths() const;
@@ -78,6 +79,7 @@ public:
   bool editSelectedKnots(KnotEdit edit, QPointF delta = {});
 
  signals:
+  void dragFinished();
   void picturesChanged();
   void anchorsChanged();
   void anchorSelectionChanged(QString key);
@@ -145,6 +147,7 @@ private slots:
 private:
   QVector<KnotControlledItem*> selectedKnots() const;
   bool rebuilding_ = false;
+  bool applyingDrag_ = false;
   QSet<QString> hiddenAnchors_;
   QString selectedAnchorKey_;
   QString positioningLookup_, draggedAnchor_;
@@ -181,7 +184,7 @@ private:
 	Mode myMode;
 	RulerItem* ruler;
 	bool ismoving;
-	bool wasMouseMoveEvent;
+	bool wasMouseMoveEvent = false;
 	std::map<QString, Glyph::Param> old_params;
 	std::map<QString, Glyph::Param> new_params;
 	void loadImage(Glyph::ImageInfo imageInfo);

@@ -51,6 +51,8 @@ class GlyphWindow : public QMainWindow {
   QScrollArea* propertiesScroll_;
 
   MetaPostEditor* mpostEdit = nullptr;
+  QTimer dragSourceTimer_;
+  void synchronizeDrawingSource();
   QLabel* selectionCount_ = nullptr;
   QAction* undoAction = nullptr;
   QAction* redoAction = nullptr;

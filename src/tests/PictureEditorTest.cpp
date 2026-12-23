@@ -56,7 +56,8 @@ static int curves(const MPGlyph* picture) {
     if (object->type==mp_fill_code || object->type==mp_stroked_code) ++count;
   return count;
 }
-static void drag(GlyphView* view,QGraphicsItem* item,const QPointF& delta,bool keepSelection=false) {
+static void drag(GlyphView* view,QGraphicsItem* item,const QPointF& delta,bool keepSelection=false,
+                 MetaPostEditor* liveEditor=nullptr) {
   require(item && item->flags().testFlag(QGraphicsItem::ItemIsMovable),"Drag an editable source point");
   view->setFocus(); if (!keepSelection) view->scene()->clearSelection();
   const auto start=item->mapToScene(QPointF());
@@ -65,7 +66,18 @@ static void drag(GlyphView* view,QGraphicsItem* item,const QPointF& delta,bool k
   press.setScenePos(start); press.setButton(Qt::LeftButton); press.setButtons(Qt::LeftButton);
   QApplication::sendEvent(view->scene(),&press);
   QGraphicsSceneMouseEvent move(QEvent::GraphicsSceneMouseMove);
-  move.setScenePos(end); move.setLastScenePos(start); move.setButtons(Qt::LeftButton);
+  move.setLastScenePos(start); move.setButtons(Qt::LeftButton);
+  if (liveEditor) {
+    const auto before = liveEditor->toPlainText();
+    const auto middle = (start + end) / 2;
+    move.setScenePos(middle);
+    QApplication::sendEvent(view->scene(), &move);
+    require(liveEditor->toPlainText() == before, "Drag coalesces source updates");
+    require(QTest::qWaitFor([&] { return liveEditor->toPlainText() != before; }, 1000),
+            "Source refreshes while the mouse is held");
+    move.setLastScenePos(middle);
+  }
+  move.setScenePos(end);
   QApplication::sendEvent(view->scene(),&move);
   QGraphicsSceneMouseEvent release(QEvent::GraphicsSceneMouseRelease);
   release.setScenePos(end); release.setButton(Qt::LeftButton);
@@ -181,7 +193,8 @@ static void selectionAndSavedState(const QString& project,const QString& scanPat
   requireTitleState(window.get(),false);
   glyph->undoStack()->undo(); require(window->isWindowModified(),"Undo away from saved source is modified");
   glyph->undoStack()->redo(); require(!window->isWindowModified(),"Redo to saved source clears modified state");
-  drag(view,point(scene,0,1),QPointF(12,6));
+  drag(view,point(scene,0,1),QPointF(12,6),false,editor);
+  require(editor->toPlainText() == glyph->source(), "Release immediately flushes the final drag position");
   require(window->isWindowModified(),"Graphical point edit is modified");
   requireTitleState(window.get(),true);
   glyph->undoStack()->undo(); require(!window->isWindowModified(),"Undo graphical edit to saved source clears modified state");
