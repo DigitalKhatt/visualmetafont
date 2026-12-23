@@ -28,7 +28,7 @@ static QMap<int, QMap<int, Glyph::Knot>> snapshotKnots(const Glyph& glyph) {
   return result;
 }
 
-GlyphScene::GlyphScene(QObject* parent) : QGraphicsScene(parent) {  // QGraphicsScene(-1000, -1700, 3000, 2500, parent) {
+GlyphScene::GlyphScene(QObject* parent) : QGraphicsScene(parent) {
 
   pointerPosition = new QLabel("Hello");
   ruler = NULL;

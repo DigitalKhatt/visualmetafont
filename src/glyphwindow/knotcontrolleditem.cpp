@@ -50,7 +50,7 @@ KnotControlledItem::KnotControlledItem(int numsubpath, int numpoint, mp_gr_knot 
   if (m_isInControlledPath) {
     m_glyphknot = m_glyph->controlledPaths[numsubpath][numpoint];
     if (m_glyphknot->expr->containsConstant() || m_glyphknot->expr->containsParam()) {
-      incurve->setFlags(ItemIsMovable | ItemIsSelectable);
+      incurve->setFlags(incurve->flags() | ItemIsMovable | ItemIsSelectable);
     }
 
     leftline = new QGraphicsLineItem(this);
@@ -63,7 +63,7 @@ KnotControlledItem::KnotControlledItem(int numsubpath, int numpoint, mp_gr_knot 
       left->setVisible(false);
     }
     else if (m_glyphknot->leftValue.isControllable()) {
-      left->setFlags(ItemIsMovable | ItemIsSelectable);
+      left->setFlags(left->flags() | ItemIsMovable | ItemIsSelectable);
     }
 
     rightline = new QGraphicsLineItem(this);
@@ -71,7 +71,7 @@ KnotControlledItem::KnotControlledItem(int numsubpath, int numpoint, mp_gr_knot 
     rightline->setZValue(-1);
     right = new KnotItem(KnotItem::RightControl, this);
     if (m_glyphknot->rightValue.isControllable()) {
-      right->setFlags(ItemIsMovable | ItemIsSelectable);
+      right->setFlags(right->flags() | ItemIsMovable | ItemIsSelectable);
     }
     //incurve->setFlags(ItemIsMovable | ItemIsSelectable);
     //left->setFlags(ItemIsMovable | ItemIsSelectable);

@@ -5,39 +5,14 @@
  */
 
 #include "knotitem.hpp"
-#include <QGraphicsScene>
-#include <QGraphicsSceneMouseEvent>
-#include <QPainter>
-#include <QStyleOption>
-#include <QGraphicsView>
-#include <QtMath>
 #include "sourcelinks.hpp"
-
-static QPainterPath qt_graphicsItem_shapeFromPath(const QPainterPath &path, const QPen &pen)
-{
-	// We unfortunately need this hack as QPainterPathStroker will set a width of 1.0
-	// if we pass a value of 0.0 to QPainterPathStroker::setWidth()
-	const qreal penWidthZero = qreal(0.00000001);
-
-	if (path == QPainterPath() || pen == Qt::NoPen)
-		return path;
-	QPainterPathStroker ps;
-	ps.setCapStyle(pen.capStyle());
-	if (pen.widthF() <= 0.0)
-		ps.setWidth(penWidthZero);
-	else
-		ps.setWidth(pen.widthF());
-	ps.setJoinStyle(pen.joinStyle());
-	ps.setMiterLimit(pen.miterLimit());
-	QPainterPath p = ps.createStroke(path);
-	p.addPath(path);
-	return p;
-}
 
 KnotItem::KnotItem(KnotType knottype, QGraphicsItem * parent)
 	: QGraphicsObject(parent){
 
-	//setFlag(ItemIsMovable);
+  // Keep the handle in viewport pixels. Its indexed local bounds must
+  // remain stable when the view zooms between insertion and removal.
+  setFlag(ItemIgnoresTransformations);
 	setFlag(ItemSendsGeometryChanges);
 	setCacheMode(DeviceCoordinateCache);
 	//setZValue(-1);
@@ -82,27 +57,15 @@ KnotItem::~KnotItem() {
 	
 }
 QRectF KnotItem::boundingRect() const
-{	
-	return shape().controlPointRect();
+{
+  const auto extent = radius + 1.25; // Include the highlighted pen.
+  return QRectF(-extent, -extent, 2 * extent, 2 * extent);
 }
 QPainterPath KnotItem::shape() const
 {
-	QRectF  rect  = QRectF(-radius, -radius, 2 * radius, 2 * radius);
-
-	if (scene()) {
-		if (!scene()->views().isEmpty()) {
-			QGraphicsView* view = scene()->views().first();
-			double ratio = view->physicalDpiX() / 96.0;
-			double radiusScene = view->mapToScene(QRect(-radius*ratio, -radius*ratio, 2 * radius*ratio, 2 * radius*ratio)).boundingRect().width() / 2;
-			rect = QRectF(-radiusScene, -radiusScene, 2 * radiusScene, 2 * radiusScene);
-		}
-	}
-
-	QPainterPath path;
-
-	path.addEllipse(rect);
-
-	return path; // qt_graphicsItem_shapeFromPath(path, pen);
+  QPainterPath path;
+  path.addEllipse(QPointF(), radius, radius);
+  return path;
 }
 void KnotItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *)
 {	
@@ -133,18 +96,6 @@ void KnotItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, 
 		}
 		
 	}
-	
 
-	QRectF  rect = QRectF(-radius, -radius, 2 * radius, 2 * radius);
-
-	if (scene()) {
-		if (!scene()->views().isEmpty()) {
-			QGraphicsView* view = scene()->views().first();
-			double ratio = view->physicalDpiX() / 96.0;
-			double radiusScene = view->mapToScene(QRect(-radius*ratio, -radius*ratio, 2 * radius*ratio, 2 * radius*ratio)).boundingRect().width() / 2;
-			rect = QRectF(-radiusScene, -radiusScene, 2 * radiusScene, 2 * radiusScene);
-		}
-	}
-
-	painter->drawEllipse(rect);
+  painter->drawEllipse(QPointF(), radius, radius);
 }

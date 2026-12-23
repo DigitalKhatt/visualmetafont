@@ -15,7 +15,7 @@
 
 PairItem::PairItem(Glyph::Param& param, Glyph* glyph, QGraphicsItem* parent) :QGraphicsItem(parent), param{ param } {
   this->glyph = glyph;  
-  setFlags(ItemIsMovable | ItemIsSelectable);
+  setFlags(ItemIsMovable | ItemIsSelectable | ItemIgnoresTransformations);
   setCacheMode(DeviceCoordinateCache);
 
   setToolTip(param.name);
@@ -34,35 +34,14 @@ PairItem::PairItem(Glyph::Param& param, Glyph* glyph, QGraphicsItem* parent) :QG
 
 QRectF PairItem::boundingRect() const
 {
-  QRectF rect = QRectF(-radius, -radius, 2 * radius, 2 * radius);
-
-  /*
-  if (scene()) {
-    if (!scene()->views().isEmpty()) {
-      QGraphicsView* view = scene()->views().first();
-      double radiusScene = view->mapToScene(QRect(-radius, -radius, 2 * radius, 2 * radius)).boundingRect().width() / 2;
-      rect = QRectF(-radiusScene, -radiusScene, 2 * radiusScene, 2 * radiusScene);
-    }
-
-  }*/
-
-  if (scene()) {
-    if (!scene()->views().isEmpty()) {
-      QGraphicsView* view = scene()->views().first();
-      double ratio = view->physicalDpiX() / 96.0;
-      double radiusScene = view->mapToScene(QRect(-radius * ratio, -radius * ratio, 2 * radius * ratio, 2 * radius * ratio)).boundingRect().width() / 2;
-      rect = QRectF(-radiusScene, -radiusScene, 2 * radiusScene, 2 * radiusScene);
-    }
-  }
-
-  return rect;
-
+  const auto extent = radius + 1.25; // Include the highlighted pen.
+  return QRectF(-extent, -extent, 2 * extent, 2 * extent);
 }
 
 QPainterPath PairItem::shape() const
 {
   QPainterPath path;
-  const auto rect = boundingRect();
+  const QRectF rect(-radius, -radius, 2 * radius, 2 * radius);
   if (anchorParameter) {
     path.moveTo(rect.center().x(), rect.top());
     path.lineTo(rect.right(), rect.center().y());
@@ -77,6 +56,7 @@ QPainterPath PairItem::shape() const
 }
 void PairItem::setAnchorParameter(bool anchor) {
   if (anchorParameter == anchor) return;
+  prepareGeometryChange();
   anchorParameter = anchor;
   pen.setColor(anchor ? QColor(155, 55, 145) : QColor(4, 100, 166));
   brush = anchor ? QBrush(QColor(248, 225, 245)) : QBrush(Qt::white);
